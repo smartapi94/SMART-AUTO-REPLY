@@ -435,7 +435,11 @@ async def main():
       __import__("aiogram").types.BotCommand(command="roll",description="Roll dice"),
       __import__("aiogram").types.BotCommand(command="daily",description="Daily coins"),
       __import__("aiogram").types.BotCommand(command="balance",description="Check coins"),
-      __import__("aiogram").types.BotCommand(command="slots",description="Play slots")
+      __import__("aiogram").types.BotCommand(command="slots",description="Play slots"),
+      __import__("aiogram").types.BotCommand(command="clone",description="Create your own bot clone"),
+      __import__("aiogram").types.BotCommand(command="myclone",description="List your clone bots"),
+      __import__("aiogram").types.BotCommand(command="deleteclone",description="Delete your clone bot"),
+      __import__("aiogram").types.BotCommand(command="cancelclone",description="Cancel clone setup")
     ])
     log.info("SMART BOY fun bot starting")
     if not IS_CLONE_WORKER:
