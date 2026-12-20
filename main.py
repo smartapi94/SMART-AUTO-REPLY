@@ -518,6 +518,26 @@ main_dp = Dispatcher()
 @main_dp.message(CommandStart())
 async def manager_start(message: Message):
     user = message.from_user
+    # Route Mini App dashboard actions back into real manager commands.
+    start_arg = (message.text or "").split(maxsplit=1)[1].strip().lower() if len((message.text or "").split(maxsplit=1)) > 1 else ""
+    if start_arg in {"add", "clone"}:
+        await add_bot_prompt(message)
+        return
+    if start_arg == "bots":
+        await my_bots(message)
+        return
+    if start_arg == "dashboard":
+        await dashboard(message)
+        return
+    if start_arg == "stats":
+        await stats(message)
+        return
+    if start_arg == "settings":
+        await manager_settings(message)
+        return
+    if start_arg == "help":
+        await manager_help(message)
+        return
     first_name = user.first_name if user else "there"
     username = ("@" + user.username) if user and user.username else "Not set"
     user_id = str(user.id) if user else "Unavailable"
@@ -796,7 +816,12 @@ button:active{transform:scale(.97);filter:brightness(1.12)}button span{display:b
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const u=tg?.initDataUnsafe?.user;
 if(u){document.getElementById('name').textContent='Welcome, '+(u.first_name||'User')+(u.last_name?' '+u.last_name:'');document.getElementById('username').textContent=u.username?'@'+u.username:'Username not set';document.getElementById('userid').textContent='USER ID: '+u.id;document.getElementById('avatar').textContent=(u.first_name||'S').charAt(0).toUpperCase();}
 else{document.getElementById('name').textContent='Open from Telegram';document.getElementById('username').textContent='Telegram profile unavailable';}
-function act(a){if(tg?.sendData)tg.sendData(a);else alert('Please open this dashboard from the SMART BOY Telegram bot.');}
+function act(a){
+  const botLink='https://t.me/SmartAutoReplycloneBot?start='+encodeURIComponent(a);
+  if(tg?.openTelegramLink){tg.openTelegramLink(botLink);}
+  else if(tg?.openLink){tg.openLink(botLink);}
+  else{window.location.href=botLink;}
+}
 </script></body></html>"""
 
 async def miniapp_page(request):
