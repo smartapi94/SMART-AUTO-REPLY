@@ -224,6 +224,21 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
             "Only configure bots you own. Avoid unsolicited bulk messages."
         )
 
+    @dp.message(Command("promo"))
+    async def promo_preferences(message: Message):
+        if not message.from_user or message.chat.type != "private":
+            await message.reply("Use /promo in our private chat to manage DM invite preferences.")
+            return
+        parts = (message.text or "").split(maxsplit=1)
+        choice = parts[1].strip().lower() if len(parts) > 1 else ""
+        if choice not in ("on", "off"):
+            current = await progress_col.find_one({"bot_id": bot_id, "user_id": message.from_user.id}, {"dm_invites": 1}) or {}
+            enabled = current.get("dm_invites", True)
+            await message.answer("💌 DM invite preferences\\n\\nStatus: " + ("ON" if enabled else "OFF") + "\\nUse /promo on or /promo off to manage occasional group invites.")
+            return
+        enabled = choice == "on"
+        await progress_col.update_one({"bot_id": bot_id, "user_id": message.from_user.id}, {"$set": {"dm_invites": enabled}}, upsert=True)
+        await message.answer("✅ Occasional group invites enabled." if enabled else "✅ Group invite messages turned off.")
     @dp.message(Command("setwelcome"))
     async def set_welcome(message: Message):
         if not await require_bot_owner(message, bot_id):
