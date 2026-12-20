@@ -517,17 +517,25 @@ main_dp = Dispatcher()
 
 @main_dp.message(CommandStart())
 async def manager_start(message: Message):
+    user = message.from_user
+    first_name = user.first_name if user else "there"
+    username = ("@" + user.username) if user and user.username else "Not set"
+    user_id = str(user.id) if user else "Unavailable"
     await message.answer(
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "      ✦  SMART BOY  ✦\n"
-        "       PREMIUM MANAGER\n"
+        "       ✦ SMART BOY ✦\n"
+        "      PREMIUM MANAGER\n"
         "━━━━━━━━━━━━━━━━━━━━\n\n"
-        "Welcome to your personal control panel.\n"
-        "Connect and manage your Telegram bots with a clean, secure dashboard.\n\n"
-        "◆ Quick Access\n"
-        "Choose a service from the menu below.\n\n"
+        f"👋 Welcome, {first_name}!\n"
+        f"🆔 USER ID: {user_id}\n"
+        f"👤 USERNAME: {username}\n\n"
+        "💎 Your personal Telegram bot control center.\n"
+        "Connect a new bot, set up another bot you own, and manage everything in one place.\n\n"
+        "✨ CHOOSE YOUR ACTION BELOW\n"
+        "🟢 Connect New Bot  •  🔵 Clone Your Bot\n"
+        "🟣 My Bots  •  🟡 Dashboard\n\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "  POWERED BY  @SMART_OPll\n"
+        "  POWERED BY @SMART_OPll\n"
         "━━━━━━━━━━━━━━━━━━━━",
         reply_markup=main_menu_keyboard()
     )
@@ -624,6 +632,12 @@ async def menu_callbacks(callback: CallbackQuery):
             "➕ ADD YOUR BOT\n\nSend your BotFather bot token here in this private chat. "
             "It will be validated and encrypted before storage. Never send a user-account String Session."
         )
+    elif action == "clone":
+        await callback.message.answer(
+            "🤖 CLONE YOUR BOT\n\nSend the BotFather token of another bot that you own. "
+            "SMART BOY will validate it and securely connect it to your account. "
+            "Your bot token is encrypted before storage.\n\nUse /addbot to begin."
+        )
     elif action == "bots":
         if not callback.from_user:
             return
@@ -664,6 +678,11 @@ async def miniapp_action(message: Message):
     action = message.web_app_data.data
     if action == "add":
         await message.answer("➕ Send your BotFather bot token here in this private chat. It will be encrypted before storage.")
+    elif action == "clone":
+        await message.answer(
+            "🤖 CLONE YOUR BOT\n\nSend the BotFather token of another bot that you own. "
+            "It will be validated and encrypted before storage.\n\nUse /addbot to begin."
+        )
     elif action == "bots":
         items = await bots_col.find(
             {"owner_id": message.from_user.id, "active": True},
@@ -745,29 +764,40 @@ async def receive_token(message: Message):
     await message.answer(f"✅ @{me.username} connected and running! Send /help in your connected bot.")
 
 MINI_APP_HTML = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#090d18"><script src="https://telegram.org/js/telegram-web-app.js"></script>
-<title>SMART BOY Dashboard</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020"><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>SMART BOY • Premium Manager</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:24px 18px 34px;background:radial-gradient(circle at 10% 0%,#20345a 0,#0b1222 42%,#070a12 100%);color:#f5f7ff;font-family:Arial,sans-serif}
-.wrap{max-width:520px;margin:auto}.top{padding:22px 20px;border:1px solid #34415c;border-radius:24px;background:linear-gradient(135deg,#192943,#111827);box-shadow:0 16px 40px #0006}
-small{letter-spacing:3px;color:#a9bad5}.brand{font-size:25px;font-weight:900;margin:10px 0 4px}.sub{color:#aab8cc;font-size:13px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:18px}
-button{border:0;border-radius:18px;min-height:92px;padding:16px;color:white;text-align:left;font-size:15px;font-weight:800;box-shadow:0 9px 22px #0005;cursor:pointer}
-button span{display:block;font-size:12px;font-weight:500;opacity:.88;margin-top:8px}
-.green{background:linear-gradient(135deg,#16a765,#087447)}.blue{background:linear-gradient(135deg,#3989f5,#2450bd)}.gold{background:linear-gradient(135deg,#e8b642,#a86b12)}.purple{background:linear-gradient(135deg,#9b68f0,#5b36b4)}.slate{background:linear-gradient(135deg,#53647c,#29374d)}
-.footer{text-align:center;color:#8190a8;font-size:11px;letter-spacing:2px;margin:24px 0 0}
-</style></head><body><div class="wrap"><div class="top"><small>PREMIUM CONTROL PANEL</small><div class="brand">✦ SMART BOY ✦</div><div class="sub">Manage your Telegram bots from one place.</div></div>
-<div class="grid">
-<button class="green" onclick="act('add')">＋ CONNECT NEW BOT<span>Add your BotFather bot</span></button>
-<button class="blue" onclick="act('bots')">🤖 MY BOTS<span>View connected bots</span></button>
-<button class="gold" onclick="act('dashboard')">▣ DASHBOARD<span>Control center</span></button>
-<button class="purple" onclick="act('stats')">◈ STATISTICS<span>Your bot activity</span></button>
-<button class="slate" onclick="act('settings')">⚙ SETTINGS<span>Security and options</span></button>
-<button class="blue" onclick="act('help')">⌘ COMMAND GUIDE<span>All bot commands</span></button>
-</div><div class="footer">POWERED BY @SMART_OPll</div></div>
-<script>const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();function act(a){if(tg?.sendData)tg.sendData(a);else alert('Open this page from the SMART BOY Telegram bot.');}</script>
-</body></html>"""
+*{box-sizing:border-box}body{margin:0;padding:22px 16px 34px;background:radial-gradient(ellipse at 12% 0%,#233e68 0,#101a30 38%,#080d18 78%);color:#f7f9ff;font-family:Inter,Arial,sans-serif;min-height:100vh}
+.wrap{max-width:520px;margin:auto}.hero{padding:23px 20px;border:1px solid #40516d;border-radius:25px;background:linear-gradient(140deg,#1b3152,#111b2d 72%);box-shadow:0 18px 45px #0007}
+.eyebrow{font-size:10px;letter-spacing:3px;color:#9eb6d8;font-weight:800}.brand{font-size:27px;font-weight:950;letter-spacing:1px;margin:10px 0 4px}.subtitle{font-size:13px;color:#b8c6da;line-height:1.5}
+.profile{display:flex;align-items:center;gap:13px;margin-top:19px;padding:13px;border-radius:17px;background:#ffffff0b;border:1px solid #ffffff16}
+.avatar{width:43px;height:43px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#24b879,#2872df);font-size:20px;font-weight:900}
+.pname{font-weight:800;font-size:14px}.meta{font-size:11px;color:#aab9cf;margin-top:4px;overflow-wrap:anywhere}
+.section{font-size:11px;letter-spacing:2px;color:#9fb1cb;font-weight:900;margin:23px 3px 12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+button{border:0;border-radius:18px;min-height:104px;padding:16px;color:#fff;text-align:left;font-size:14px;font-weight:900;box-shadow:0 10px 24px #0005;cursor:pointer;transition:transform .12s,filter .12s}
+button:active{transform:scale(.97);filter:brightness(1.12)}button span{display:block;font-size:11px;font-weight:500;opacity:.9;margin-top:9px;line-height:1.35}
+.green{background:linear-gradient(135deg,#20bd78,#087448)}.blue{background:linear-gradient(135deg,#438df7,#244eb8)}.gold{background:linear-gradient(135deg,#efbd4e,#a96b13)}.purple{background:linear-gradient(135deg,#a477f6,#5a36b6)}.slate{background:linear-gradient(135deg,#63758f,#2b3a52)}.pink{background:linear-gradient(135deg,#ed6ca5,#a83270)}
+.note{margin-top:17px;padding:13px 15px;border:1px solid #ffffff18;border-radius:15px;background:#ffffff09;color:#b9c7dc;font-size:11px;line-height:1.5}
+.footer{text-align:center;color:#91a2bc;font-size:10px;letter-spacing:2px;margin:24px 0 0}.footer b{color:#5ee0a5}
+</style></head><body><main class="wrap">
+<section class="hero"><div class="eyebrow">✦ PREMIUM CONTROL PANEL ✦</div><div class="brand">SMART BOY</div><div class="subtitle">Connect, clone and manage your Telegram bots — all in one place.</div>
+<div class="profile"><div class="avatar" id="avatar">S</div><div><div class="pname" id="name">Welcome, Telegram User</div><div class="meta" id="username">@username</div><div class="meta" id="userid">USER ID: —</div></div></div></section>
+<div class="section">CHOOSE YOUR ACTION</div><div class="grid">
+<button class="green" onclick="act('add')">＋ CONNECT NEW BOT<span>Add your BotFather bot securely</span></button>
+<button class="blue" onclick="act('clone')">🤖 CLONE YOUR BOT<span>Set up another bot you own</span></button>
+<button class="purple" onclick="act('bots')">▣ MY CONNECTED BOTS<span>View and manage your bots</span></button>
+<button class="gold" onclick="act('dashboard')">◈ DASHBOARD<span>Your personal control center</span></button>
+<button class="pink" onclick="act('stats')">↗ STATISTICS<span>Check your bot activity</span></button>
+<button class="slate" onclick="act('settings')">⚙ SETTINGS<span>Security and preferences</span></button>
+</div><div class="note">🔐 Your bot tokens are encrypted before storage. Connect only bots that you own or are authorized to manage.</div>
+<div class="footer">POWERED BY <b>@SMART_OPll</b> · SMART BOY</div></main>
+<script>
+const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();const u=tg?.initDataUnsafe?.user;
+if(u){document.getElementById('name').textContent='Welcome, '+(u.first_name||'User')+(u.last_name?' '+u.last_name:'');document.getElementById('username').textContent=u.username?'@'+u.username:'Username not set';document.getElementById('userid').textContent='USER ID: '+u.id;document.getElementById('avatar').textContent=(u.first_name||'S').charAt(0).toUpperCase();}
+else{document.getElementById('name').textContent='Open from Telegram';document.getElementById('username').textContent='Telegram profile unavailable';}
+function act(a){if(tg?.sendData)tg.sendData(a);else alert('Please open this dashboard from the SMART BOY Telegram bot.');}
+</script></body></html>"""
 
 async def miniapp_page(request):
     return web.Response(text=MINI_APP_HTML, content_type="text/html")
