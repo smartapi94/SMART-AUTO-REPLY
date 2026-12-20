@@ -70,13 +70,13 @@ async def owner_settings(bot_id: int) -> dict:
     data = await settings_col.find_one({"bot_id": bot_id}) or {}
     return data
 
-async def generate_ai_reply(bot_id: int, message: Message) -> str:
+async def generate_ai_reply(bot_id: int, message: Message, bot_name: str, bot_username: str) -> str:
     if not SMART_CHAT_API_KEY:
         return "SMART AI API abhi configure nahi hua hai. Railway mein SMART_CHAT_API_KEY set karein."
     if not message.from_user:
         return "Sorry, main abhi iska jawab nahi de pa raha hoon."
     user_id = message.from_user.id
-    user_name = message.from_user.full_name or "friend"
+    user_name = message.from_user.first_name or "friend"
     record = await chat_memory_col.find_one({"bot_id": bot_id, "user_id": user_id}, {"history": 1}) or {}
     history = record.get("history", [])[-24:]
     contents = []
@@ -85,11 +85,15 @@ async def generate_ai_reply(bot_id: int, message: Message) -> str:
             contents.append({"role": item["role"], "parts": [{"text": item["text"]}]})
     contents.append({"role": "user", "parts": [{"text": message.text or ""}]})
     system_prompt = (
-        "You are a friendly, natural Telegram chat companion. Reply in the language the user uses "
-        "(Hindi, Hinglish or English). Keep replies concise and warm. Use the user display name "
-        "naturally when appropriate. Remember relevant details from conversation history. "
-        "Never claim to be human or invent personal facts. Do not send unsolicited promotions. "
-        + "Telegram user display name: " + user_name
+        "You are the AI assistant of a Telegram bot. Your exact bot display name is: " + bot_name + ". "
+        "Your bot username is @" + bot_username + ". If asked your name, say this exact bot name; "
+        "never call yourself Nova or invent another identity. Reply in the language the user uses "
+        "(Hindi, Hinglish or English). Keep replies concise, warm and natural. Do not repeat the "
+        "user name in every reply; use their first name only occasionally when it feels natural. "
+        "If asked where you are from, explain briefly that you are this bot's AI assistant and "
+        "do not invent a city, country, home or human life. Remember relevant details from the "
+        "conversation history. Never claim to be human or invent personal facts. "
+        "Do not send unsolicited promotions. Telegram user first name: " + user_name
     )
     api_messages = [{"role": "system", "content": system_prompt}]
     for item in history:
@@ -147,7 +151,7 @@ async def add_user_xp(bot_id: int, user_id: int, amount: int = 1):
     )
     return await progress_col.find_one({"bot_id": bot_id, "user_id": user_id}) or {}
 
-def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
+def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: str) -> Dispatcher:
     dp = Dispatcher()
 
     @dp.message(CommandStart())
@@ -166,6 +170,7 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
             upsert=True
         )
         greeting = "Welcome" if first_seen else "Welcome back"
+        bot_label = bot_name or ("@" + bot_username if bot_username else "this bot")
         welcome = cfg.get("welcome")
         if welcome:
             welcome = welcome.replace("{name}", user.full_name)
@@ -173,7 +178,7 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
         else:
             welcome = (
                 f"💞 **{greeting}, {user.full_name}!**\n\n"
-                "I am your friendly chat companion. Tell me about your day, "
+                f"I am {bot_label}, your friendly chat companion. Tell me about your day, "
                 "or bring your friends for a round of UNO. We can pick up our chat here whenever you like.\n\n"
                 "I sometimes share group invites here. /promo manages your DM preferences.\n\n"
                 f"⭐️ Level {level} · {needed} XP to level {level + 1}\n"
@@ -207,9 +212,9 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
         stats = await progress_col.find_one({"bot_id": bot_id, "user_id": message.from_user.id}) or {}
         level, needed = level_for_xp(int(stats.get("xp", 0)))
         await message.answer(
-            f"🎁 **Daily reward claimed!**\\n\\n"
-            f"🪙 +{reward_coins} virtual coins\\n⭐ +{reward_xp} XP\\n"
-            f"💰 Balance: {int(stats.get('coins', 0))} coins\\n"
+            f"🎁 **Daily reward claimed!**\n\n"
+            f"🪙 +{reward_coins} virtual coins\n⭐ +{reward_xp} XP\n"
+            f"💰 Balance: {int(stats.get('coins', 0))} coins\n"
             f"🏅 Level {level} · {needed} XP to level {level + 1}",
             parse_mode="Markdown"
         )
@@ -238,7 +243,7 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
         if choice not in ("on", "off"):
             current = await progress_col.find_one({"bot_id": bot_id, "user_id": message.from_user.id}, {"dm_invites": 1}) or {}
             enabled = current.get("dm_invites", True)
-            await message.answer("💌 DM invite preferences\\n\\nStatus: " + ("ON" if enabled else "OFF") + "\\nUse /promo on or /promo off to manage occasional group invites.")
+            await message.answer("💌 DM invite preferences\n\nStatus: " + ("ON" if enabled else "OFF") + "\nUse /promo on or /promo off to manage occasional group invites.")
             return
         enabled = choice == "on"
         await progress_col.update_one({"bot_id": bot_id, "user_id": message.from_user.id}, {"$set": {"dm_invites": enabled}}, upsert=True)
@@ -252,7 +257,7 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
             InlineKeyboardButton(text="🃏 JOIN UNO", callback_data="uno_join")
         ]])
         await message.answer(
-            "🃏 UNO invitation!\\n\\n"
+            "🃏 UNO invitation!\n\n"
             + (message.from_user.full_name if message.from_user else "A player")
             + " invited everyone to join the UNO table. Tap JOIN UNO to join!",
             reply_markup=keyboard
@@ -346,7 +351,7 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
                 await message.reply(reply)
                 return
         try:
-            answer = await generate_ai_reply(bot_id, message)
+            answer = await generate_ai_reply(bot_id, message, bot_name, bot_username)
             await message.answer(answer)
         except Exception:
             log.exception("AI auto-reply failed for bot_id=%s", bot_id)
@@ -356,7 +361,10 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
 
 async def run_clone(token: str, bot_id: int):
     bot = Bot(token=token)
-    dp = make_clone_dispatcher(bot, bot_id)
+    me = await bot.get_me()
+    bot_name = me.first_name or me.username or "this bot"
+    bot_username = me.username or ""
+    dp = make_clone_dispatcher(bot, bot_id, bot_name, bot_username)
     running_bots[str(bot_id)] = bot
     try:
         await dp.start_polling(bot, handle_signals=False, close_bot_session=False)
