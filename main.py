@@ -29,6 +29,7 @@ settings_col = db["bot_settings"]
 chat_memory_col = db["chat_memory"]
 progress_col = db["user_progress"]
 group_members_col = db["group_members"]
+saved_stickers_col = db["saved_stickers"]
 SMART_CHAT_API_URL = os.getenv("SMART_CHAT_API_URL", "https://smart-chat-api-production.up.railway.app").strip().rstrip("/")
 SMART_CHAT_API_KEY = os.getenv("SMART_CHAT_API_KEY", "").strip()
 tasks: dict[str, asyncio.Task] = {}
@@ -274,6 +275,48 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
             await message.answer(" ".join(mentions), parse_mode="HTML")
             await asyncio.sleep(1)
 
+    @dp.message(Command("addsticker"))
+    async def add_sticker(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
+        replied = message.reply_to_message
+        if not replied or not replied.sticker:
+            await message.reply("Kisi sticker ko reply karke /addsticker bhejein.")
+            return
+        file_id = replied.sticker.file_id
+        exists = await saved_stickers_col.find_one({"bot_id": bot_id, "file_id": file_id}, {"_id": 1})
+        if exists:
+            await message.reply("Ye sticker pehle se saved hai.")
+            return
+        await saved_stickers_col.insert_one({"bot_id": bot_id, "file_id": file_id})
+        count = await saved_stickers_col.count_documents({"bot_id": bot_id})
+        await message.reply(f"✅ Sticker saved! Total stickers: {count}. Ab private chat mein sticker bhejkar test karein.")
+
+    @dp.message(Command("mystickers"))
+    async def my_stickers(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
+        count = await saved_stickers_col.count_documents({"bot_id": bot_id})
+        await message.reply(f"🎨 Saved stickers: {count}. Save: sticker par reply karke /addsticker. Delete all: /delstickers.")
+
+    @dp.message(Command("delstickers"))
+    async def delete_stickers(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
+        result = await saved_stickers_col.delete_many({"bot_id": bot_id})
+        await message.reply(f"🗑️ Deleted {result.deleted_count} saved stickers.")
+
+    @dp.message(F.sticker)
+    async def sticker_auto_reply(message: Message):
+        if message.chat.type != "private":
+            return
+        cfg = await owner_settings(bot_id)
+        if not cfg.get("chatbot_enabled", True):
+            return
+        stickers = await saved_stickers_col.find({"bot_id": bot_id}, {"file_id": 1}).to_list(length=100)
+        if stickers:
+            await message.answer_sticker(random.choice(stickers)["file_id"])
+
     @dp.message(Command("help"))
     async def help_handler(message: Message):
         await message.answer(
@@ -289,6 +332,9 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
             "/lang code - set your reply language\n"
             "/clone - connect another BotFather bot\n"
             "/tagall - mention up to 50 recently seen members (admins only)\n"
+            "/addsticker - save a sticker by replying to it (owner only)\n"
+            "/mystickers - count saved stickers (owner only)\n"
+            "/delstickers - delete saved stickers (owner only)\n"
             "Only configure bots you own. Avoid unsolicited bulk messages."
         )
 
