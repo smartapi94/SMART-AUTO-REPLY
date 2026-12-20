@@ -122,7 +122,7 @@ async def addsticker(m: Message):
     if not m.from_user or m.from_user.id != OWNER_ID: return await m.reply("Owner only.")
     if not m.reply_to_message or not m.reply_to_message.sticker: return await m.reply("Kisi sticker ko reply karke /addsticker bhejo.")
     fid=m.reply_to_message.sticker.file_id
-    await stickers.update_one({"chat_id":m.chat.id,"file_id":fid},{"$set":{"file_id":fid}},upsert=True)
+    await stickers.update_one({"chat_id":m.chat.id,"file_id":fid},{"$set":{"file_id":fid,"emoji":m.reply_to_message.sticker.emoji or ""}},upsert=True)
     await m.reply("Sticker memory mein save ho gaya 💞")
 
 @dp.message(Command("truth"))
@@ -184,10 +184,33 @@ async def welcome(event: ChatMemberUpdated):
 @dp.message(F.sticker)
 async def remember_sticker(m: Message):
     if m.sticker:
-        await stickers.update_one({"chat_id":m.chat.id,"file_id":m.sticker.file_id},{"$set":{"file_id":m.sticker.file_id}},upsert=True)
+        await stickers.update_one({"chat_id":m.chat.id,"file_id":m.sticker.file_id},{"$set":{"file_id":m.sticker.file_id,"emoji":m.sticker.emoji or ""}},upsert=True)
         if random.random()<0.12:
             pool=await stickers.find({"chat_id":m.chat.id}).to_list(length=100)
             if pool: await m.reply_sticker(random.choice(pool)["file_id"])
+
+async def send_mood_sticker(m: Message, user_text: str, answer: str):
+    """Send a saved sticker when its Telegram emoji matches the chat mood."""
+    pool = await stickers.find({"chat_id": m.chat.id}).to_list(length=100)
+    if not pool:
+        return
+    mood_text = (user_text + " " + answer).lower()
+    mood_words = {
+        "😂": ["haha", "lol", "funny", "joke", "😂", "🤣", "मजाक", "हंसी"],
+        "❤️": ["love", "प्यार", "miss", "cute", "❤️", "💕", "🥰"],
+        "😢": ["sad", "sorry", "दुख", "उदास", "😢", "😭"],
+        "😡": ["angry", "गुस्सा", "😡", "😠"],
+        "🎉": ["congrats", "congratulations", " जीत", " जीत", "🎉", "🥳"],
+        "👋": ["hello", "hi", "hey", "bye", "good morning", "👋"]
+    }
+    wanted = [emoji for emoji, words in mood_words.items() if any(word in mood_text for word in words)]
+    matched = [item for item in pool if item.get("emoji") in wanted]
+    # Mood match: 45% chance; otherwise a small occasional fun sticker.
+    if matched and random.random() < 0.45:
+        await m.reply_sticker(random.choice(matched)["file_id"])
+    elif not matched and random.random() < 0.04:
+        await m.reply_sticker(random.choice(pool)["file_id"])
+
 
 @dp.message(F.text)
 async def text_handler(m: Message):
@@ -205,6 +228,7 @@ async def text_handler(m: Message):
         await bot.send_chat_action(m.chat.id, "typing")
         answer=await ai_reply(m)
         await m.reply(answer)
+        await send_mood_sticker(m, text, answer)
 
 async def main():
     await bot.set_my_commands([
