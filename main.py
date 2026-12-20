@@ -28,6 +28,7 @@ bots_col = db["connected_bots"]
 settings_col = db["bot_settings"]
 chat_memory_col = db["chat_memory"]
 progress_col = db["user_progress"]
+group_members_col = db["group_members"]
 SMART_CHAT_API_URL = os.getenv("SMART_CHAT_API_URL", "https://smart-chat-api-production.up.railway.app").strip().rstrip("/")
 SMART_CHAT_API_KEY = os.getenv("SMART_CHAT_API_KEY", "").strip()
 tasks: dict[str, asyncio.Task] = {}
@@ -77,6 +78,8 @@ async def generate_ai_reply(bot_id: int, message: Message, bot_name: str, bot_us
         return "Sorry, main abhi iska jawab nahi de pa raha hoon."
     user_id = message.from_user.id
     user_name = message.from_user.first_name or "friend"
+    user_settings = await progress_col.find_one({"bot_id": bot_id, "user_id": user_id}, {"language": 1}) or {}
+    preferred_language = user_settings.get("language", "auto")
     record = await chat_memory_col.find_one({"bot_id": bot_id, "user_id": user_id}, {"history": 1}) or {}
     history = record.get("history", [])[-24:]
     contents = []
@@ -93,6 +96,7 @@ async def generate_ai_reply(bot_id: int, message: Message, bot_name: str, bot_us
         "If asked where you are from, explain briefly that you are this bot's AI assistant and "
         "do not invent a city, country, home or human life. Remember relevant details from the "
         "conversation history. Never claim to be human or invent personal facts. "
+        "If a preferred language is set, reply in that language. Preferred language: " + preferred_language + ". "
         "Do not send unsolicited promotions. Telegram user first name: " + user_name
     )
     api_messages = [{"role": "system", "content": system_prompt}]
@@ -219,6 +223,57 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
             parse_mode="Markdown"
         )
 
+
+    @dp.message(Command("chatbot"))
+    async def chatbot_toggle(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
+        parts = (message.text or "").split(maxsplit=1)
+        choice = parts[1].strip().lower() if len(parts) > 1 else ""
+        if choice not in ("on", "off"):
+            cfg = await owner_settings(bot_id)
+            await message.reply("AI chatbot is " + ("ON" if cfg.get("chatbot_enabled", True) else "OFF") + ". Use /chatbot on or /chatbot off.")
+            return
+        enabled = choice == "on"
+        await settings_col.update_one({"bot_id": bot_id}, {"$set": {"chatbot_enabled": enabled}}, upsert=True)
+        await message.reply("AI chatbot " + ("enabled." if enabled else "disabled. Keyword replies and commands still work."))
+
+    @dp.message(Command("lang"))
+    async def language_command(message: Message):
+        if not message.from_user:
+            return
+        parts = (message.text or "").split(maxsplit=1)
+        choice = parts[1].strip().lower() if len(parts) > 1 else ""
+        languages = {"auto", "hi", "en", "ur", "bn", "bho", "es", "ar", "ru"}
+        if choice not in languages:
+            await message.reply("Choose: /lang auto, /lang hi, /lang en, /lang ur, /lang bn, /lang bho, /lang es, /lang ar, /lang ru")
+            return
+        await progress_col.update_one({"bot_id": bot_id, "user_id": message.from_user.id}, {"$set": {"language": choice}}, upsert=True)
+        await message.reply("Reply language set to " + choice + ".")
+
+    @dp.message(Command("clone"))
+    async def clone_help(message: Message):
+        await message.reply("To connect another bot you own, open the SMART BOY manager and use /addbot. Only BotFather bot tokens are supported; user-account String Sessions are not accepted.")
+
+    @dp.message(Command("tagall"))
+    async def tag_all(message: Message):
+        if message.chat.type not in ("group", "supergroup"):
+            await message.reply("Use /tagall inside a group.")
+            return
+        member = await bot.get_chat_member(message.chat.id, message.from_user.id) if message.from_user else None
+        if not member or member.status not in ("creator", "administrator"):
+            await message.reply("Only group admins can use /tagall.")
+            return
+        members = await group_members_col.find({"bot_id": bot_id, "chat_id": message.chat.id}, {"user_id": 1, "name": 1}).to_list(length=50)
+        if not members:
+            await message.reply("Members ke messages aane ke baad /tagall dobara try karein.")
+            return
+        for start in range(0, len(members), 5):
+            chunk = members[start:start + 5]
+            mentions = [f'<a href="tg://user?id={int(x["user_id"])}">{(x.get("name") or "Member")[:32]}</a>' for x in chunk]
+            await message.answer(" ".join(mentions), parse_mode="HTML")
+            await asyncio.sleep(1)
+
     @dp.message(Command("help"))
     async def help_handler(message: Message):
         await message.answer(
@@ -230,6 +285,10 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
             "/promo - manage your DM invite preferences\n"
             "/promo on or /promo off - change invite preferences\n"
             "/uno - start an UNO game in a group\n"
+            "/chatbot on|off - toggle AI replies (owner only)\n"
+            "/lang code - set your reply language\n"
+            "/clone - connect another BotFather bot\n"
+            "/tagall - mention up to 50 recently seen members (admins only)\n"
             "Only configure bots you own. Avoid unsolicited bulk messages."
         )
 
@@ -340,6 +399,13 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
 
     @dp.message(F.text & ~F.text.startswith("/"))
     async def auto_reply(message: Message):
+        if message.chat.type in ("group", "supergroup") and message.from_user and not message.from_user.is_bot:
+            await group_members_col.update_one(
+                {"bot_id": bot_id, "chat_id": message.chat.id, "user_id": message.from_user.id},
+                {"$set": {"name": message.from_user.first_name or "Member", "last_seen": datetime.now(timezone.utc)}},
+                upsert=True
+            )
+            return
         if message.chat.type != "private":
             return
         if message.from_user:
@@ -350,6 +416,8 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
             if keyword in incoming:
                 await message.reply(reply)
                 return
+        if not cfg.get("chatbot_enabled", True):
+            return
         try:
             answer = await generate_ai_reply(bot_id, message, bot_name, bot_username)
             await message.answer(answer)
@@ -401,6 +469,10 @@ async def manager_start(message: Message):
         "━━━━━━━━━━━━━━━━━━━━",
         reply_markup=main_menu_keyboard()
     )
+
+@main_dp.message(Command("clone"))
+async def clone_alias(message: Message):
+    await add_bot_prompt(message)
 
 @main_dp.message(Command("addbot"))
 async def add_bot_prompt(message: Message):
