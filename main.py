@@ -242,7 +242,7 @@ async def text_handler(m: Message):
     should_chat=(m.chat.type==ChatType.PRIVATE or mentioned or replied or random.random()<0.025)
     if should_chat:
         # Save the Telegram profile name, and replace it when the user shares a preferred name.
-        match = re.search(r"(?i)(?:my name is|mera naam|मेरा नाम|i am|i'm|call me)\\s+([A-Za-z][A-Za-z0-9_ -]{0,30})", text)
+        match = re.search(r"(?i)(?:my name is|mera naam|मेरा नाम|i am|i'm|call me)\s+([A-Za-z][A-Za-z0-9_ -]{0,30})", text)
         if match:
             preferred = match.group(1).strip(" .,!?:;")
             if preferred:
