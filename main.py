@@ -169,6 +169,7 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
             upsert=True
         )
         welcome_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🚀 START OFFICIAL BOT", url="https://t.me/SmartAutoReplyBot?start=clone")],
             [
                 InlineKeyboardButton(text="👥 SUPPORT GROUP", url="https://t.me/SMART_MUSIC_SUPPORT"),
                 InlineKeyboardButton(text="📢 OUR CHANNEL", url="https://t.me/GIRLS_BOYS_DP_STYLISH")
