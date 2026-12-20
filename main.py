@@ -33,15 +33,17 @@ def decrypt(value: str) -> str:
     return fernet.decrypt(value.encode()).decode()
 
 def main_menu_keyboard():
+    # Telegram controls the actual button background; colored symbols provide a
+    # consistent premium green, blue, gold and purple visual theme.
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✦ CONNECT NEW BOT", callback_data="menu_add")],
-        [InlineKeyboardButton(text="🤖 MY BOTS", callback_data="menu_bots"),
-         InlineKeyboardButton(text="▣ DASHBOARD", callback_data="menu_dashboard")],
-        [InlineKeyboardButton(text="◈ STATISTICS", callback_data="menu_stats"),
-         InlineKeyboardButton(text="⚙ SETTINGS", callback_data="menu_settings")],
-        [InlineKeyboardButton(text="⌘ COMMAND GUIDE", callback_data="menu_help")],
-        [InlineKeyboardButton(text="🔐 STRING SESSION GENERATOR", url=GENERATOR_URL)],
-        [InlineKeyboardButton(text="✉ OFFICIAL SUPPORT", url="https://t.me/SMART_MUSIC_SUPPORT")]
+        [InlineKeyboardButton(text="🟢  CONNECT NEW BOT", callback_data="menu_add")],
+        [InlineKeyboardButton(text="🔵  MY BOTS", callback_data="menu_bots"),
+         InlineKeyboardButton(text="🟡  DASHBOARD", callback_data="menu_dashboard")],
+        [InlineKeyboardButton(text="🟣  STATISTICS", callback_data="menu_stats"),
+         InlineKeyboardButton(text="⚙️  SETTINGS", callback_data="menu_settings")],
+        [InlineKeyboardButton(text="✨  COMMAND GUIDE", callback_data="menu_help")],
+        [InlineKeyboardButton(text="🟡  STRING SESSION GENERATOR", url=GENERATOR_URL)],
+        [InlineKeyboardButton(text="🟢  OFFICIAL SUPPORT", url="https://t.me/SMART_MUSIC_SUPPORT")]
     ])
 
 def generator_keyboard():
