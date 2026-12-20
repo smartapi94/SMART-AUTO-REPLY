@@ -135,6 +135,18 @@ async def require_bot_owner(message: Message, bot_id: int) -> bool:
         return False
     return True
 
+def level_for_xp(xp: int) -> tuple[int, int]:
+    level = max(1, xp // 50 + 1)
+    return level, (level * 50) - xp
+
+async def add_user_xp(bot_id: int, user_id: int, amount: int = 1):
+    await progress_col.update_one(
+        {"bot_id": bot_id, "user_id": user_id},
+        {"$inc": {"xp": amount}, "$setOnInsert": {"coins": 0}},
+        upsert=True
+    )
+    return await progress_col.find_one({"bot_id": bot_id, "user_id": user_id}) or {}
+
 def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
     dp = Dispatcher()
 
