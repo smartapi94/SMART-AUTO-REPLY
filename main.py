@@ -7,6 +7,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, ChatMemberUpdated, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.enums import ChatType
+from pyrogram import Client as PyroClient, filters as pyro_filters
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("smart-boy")
@@ -20,7 +21,10 @@ db = client["smart_boy_fun"]
 memory, settings, players = db.memory, db.settings, db.players
 keywords, stickers = db.keywords, db.stickers
 profiles = db.profiles
-clones = db.clones
+clones = db.clones  # legacy BotFather-token clones; retained for compatibility
+user_sessions = db.user_sessions
+API_ID = int(os.getenv("API_ID", "0"))
+API_HASH = os.getenv("API_HASH", "")
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 IS_CLONE_WORKER = os.getenv("IS_CLONE_WORKER", "0") == "1"
@@ -32,7 +36,6 @@ def clone_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="Create Clone", callback_data="clone:start", style="success")],
         [InlineKeyboardButton(text="My Clones", callback_data="clone:list", style="primary")],
-        [InlineKeyboardButton(text="My User ID", callback_data="clone:userid", style="primary")],
         [InlineKeyboardButton(text="Cancel Setup", callback_data="clone:cancel", style="danger")]
     ])
 
@@ -46,30 +49,118 @@ def decrypt_clone_token(value: str) -> str:
         raise RuntimeError("CLONE_ENCRYPTION_KEY is not configured")
     return Fernet(CLONE_ENCRYPTION_KEY.encode()).decrypt(value.encode()).decode()
 
-async def start_clone_process(doc):
-    bot_id = int(doc["_id"])
-    existing = clone_processes.get(bot_id)
+async def start_userbot_process(doc):
+    user_id = int(doc["_id"])
+    existing = clone_processes.get(user_id)
     if existing and existing.returncode is None:
         return
-    token = decrypt_clone_token(doc["token_enc"])
+    session_string = decrypt_clone_token(doc["session_enc"])
     env = os.environ.copy()
-    env["BOT_TOKEN"] = token
+    env["USER_SESSION_STRING"] = session_string
     env["OWNER_ID"] = str(doc["owner_id"])
-    env["IS_CLONE_WORKER"] = "1"
+    env["IS_USERBOT_WORKER"] = "1"
     proc = await asyncio.create_subprocess_exec(
         sys.executable, os.path.abspath(__file__),
         env=env, stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL
     )
-    clone_processes[bot_id] = proc
-    log.info("Clone worker started for bot_id=%s", bot_id)
+    clone_processes[user_id] = proc
+    log.info("String-session auto-reply worker started for user_id=%s", user_id)
 
 async def restore_clones():
-    async for doc in clones.find({}):
+    async for doc in user_sessions.find({}):
         try:
-            await start_clone_process(doc)
+            await start_userbot_process(doc)
         except Exception:
-            log.exception("Could not restore clone bot_id=%s", doc.get("_id"))
+            log.exception("Could not restore userbot for user_id=%s", doc.get("_id"))
+
+async def run_userbot_worker():
+    session_string = os.environ["USER_SESSION_STRING"]
+    user_id = int(os.environ["OWNER_ID"])
+    if not API_ID or not API_HASH:
+        raise RuntimeError("API_ID/API_HASH missing")
+    app = PyroClient(
+        "smart_boy_userbot", api_id=API_ID, api_hash=API_HASH,
+        session_string=session_string, in_memory=True
+    )
+
+    @app.on_message(pyro_filters.text & ~pyro_filters.me)
+    async def auto_reply_handler(client_app, message):
+        sender = message.from_user
+        if not sender or sender.is_bot or not message.text:
+            return
+        text_value = message.text.strip()
+        if not text_value or text_value.startswith("/"):
+            return
+        if sender.id == user_id:
+            return
+        key = await keywords.find_one({
+            "chat_id": message.chat.id,
+            "word": {"$in": [w.lower() for w in text_value.split()]}
+        })
+        if key:
+            return await message.reply_text(key["reply"])
+        cfg = await get_settings(message.chat.id)
+        if not cfg.get("chatbot", True):
+            return
+        me = await client_app.get_me()
+        mentioned = bool(me.username and ("@" + me.username.lower()) in text_value.lower())
+        replied = bool(message.reply_to_message and message.reply_to_message.from_user
+                       and message.reply_to_message.from_user.id == me.id)
+        is_private = message.chat.type == "private"
+        if not (is_private or mentioned or replied):
+            return
+        display_name = sender.first_name or "friend"
+        profile = await profiles.find_one({"user_id": sender.id}) or {}
+        saved_name = profile.get("preferred_name") or display_name
+        record = await memory.find_one({"chat_id": message.chat.id, "user_id": sender.id}) or {"history": []}
+        history = record.get("history", [])[-24:]
+        system_prompt = (
+            f"You are {me.first_name or 'SMART BOY'}, a Telegram auto-reply assistant. "
+            f"You are chatting with {saved_name}. Keep replies short, natural and friendly, "
+            "usually one sentence (3-18 words). Match Hindi, Hinglish or English. "
+            "Do not claim to be human and do not send unsolicited promotions."
+        )
+        msgs = [{"role": "system", "content": system_prompt}]
+        msgs.extend({"role": item["role"], "content": item["text"]} for item in history)
+        msgs.append({"role": "user", "content": text_value})
+        if not AI_KEY:
+            return
+        try:
+            timeout = aiohttp.ClientTimeout(total=35)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(
+                    AI_URL + "/chat",
+                    json={"model": "smart", "messages": msgs, "temperature": 0.65, "max_tokens": 120},
+                    headers={"Authorization": "Bearer " + AI_KEY, "Content-Type": "application/json"}
+                ) as resp:
+                    data = await resp.json(content_type=None)
+                    if resp.status != 200:
+                        log.warning("Userbot AI API returned status %s", resp.status)
+                        return
+            choices = data.get("choices") or []
+            answer = (((choices[0].get("message") or {}).get("content")) if choices else "") or ""
+            answer = answer.strip()
+            if not answer:
+                return
+            history.extend([
+                {"role": "user", "text": text_value},
+                {"role": "assistant", "text": answer}
+            ])
+            await memory.update_one(
+                {"chat_id": message.chat.id, "user_id": sender.id},
+                {"$set": {"history": history[-16:]}}, upsert=True
+            )
+            await message.reply_text(answer)
+        except Exception:
+            log.exception("Userbot auto-reply failed")
+
+    log.info("String-session auto-reply worker running for user_id=%s", user_id)
+    await app.start()
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await app.stop()
 
 TRUTH = ["Tumhara sabse funny secret kya hai?", "Kis member ka sense of humour best hai?", "Kabhi kisi ko impress karne ke liye jhooth bola hai?", "Tumhari sabse embarrassing memory kya hai?", "Aaj tak ka sabse bada crush kaun tha?"]
 DARE = ["Group mein ek funny voice note bhejo!", "Apne last used emoji se apna mood batao.", "Kisi member ko ek genuine compliment do.", "10 seconds mein apna favourite song type karo.", "Apne naam ka funny nickname banao."]
@@ -146,18 +237,21 @@ async def change_coins(uid, amount):
 
 @dp.message(Command("clone"))
 async def clone_cmd(m: Message):
-    if IS_CLONE_WORKER:
+    if IS_CLONE_WORKER or os.getenv("IS_USERBOT_WORKER") == "1":
         return
     if m.chat.type != ChatType.PRIVATE or not m.from_user:
-        return await m.reply("🔐 Clone setup ke liye mujhe private chat mein message karo.")
+        return await m.reply("🔐 Setup ke liye mujhe private chat mein message karo.")
     if not CLONE_ENCRYPTION_KEY:
-        return await m.answer("⚙️ Clone system setup pending hai. Owner ko Railway mein CLONE_ENCRYPTION_KEY variable add karna hoga.")
+        return await m.answer("⚙️ Owner ko Railway mein CLONE_ENCRYPTION_KEY set karna hoga.")
+    if not API_ID or not API_HASH:
+        return await m.answer("⚙️ Owner ko Railway mein API_ID aur API_HASH set karna hoga.")
     clone_waiting[m.from_user.id] = time.time() + 600
     await m.answer(
-        "🤖 <b>SMART BOY • BOT CLONE</b>\n\n"
-        "BotFather se apne bot ka API token copy karke yahan bhejo.\n"
-        "Token sirf verification ke liye use hoga; message delete kar diya jayega.\n\n"
-        "⏳ Setup 10 minutes tak active rahega. /cancelclone se cancel karo.",
+        "🤖 <b>SMART BOY • STRING SESSION AUTO REPLY</b>\n\n"
+        "Apni Telegram String Session yahan bhejo.\n"
+        "Session tumhare Telegram account ko connect karega; ise kisi ke saath share mat karo.\n"
+        "Message verification ke baad delete kar diya jayega.\n\n"
+        "⏳ Setup 10 minutes active rahega. /cancelclone se cancel karo.",
         parse_mode="HTML", reply_markup=clone_keyboard()
     )
 
@@ -165,52 +259,44 @@ async def clone_cmd(m: Message):
 async def cancel_clone(m: Message):
     if m.from_user:
         clone_waiting.pop(m.from_user.id, None)
-    await m.answer("Clone setup cancelled.", reply_markup=clone_keyboard())
+    await m.answer("Setup cancelled.", reply_markup=clone_keyboard())
 
 @dp.message(Command("myclone"))
 async def my_clones(m: Message):
-    if IS_CLONE_WORKER:
+    if IS_CLONE_WORKER or not m.from_user:
         return
-    if not m.from_user:
-        return
-    rows = await clones.find({"owner_id": m.from_user.id}).to_list(length=50)
-    if not rows:
-        return await m.answer("Abhi tumhara koi clone nahi hai. /clone se banao.")
-    lines = ["🤖 <b>TUMHARE CLONE BOTS</b>"]
-    for row in rows:
-        uname = ("@" + row["username"]) if row.get("username") else str(row["_id"])
-        lines.append(f"• {html.escape(uname)} — ID: <code>{row['_id']}</code>")
-    await m.answer("\n".join(lines), parse_mode="HTML")
+    row = await user_sessions.find_one({"_id": m.from_user.id})
+    if not row:
+        return await m.answer("Abhi tumhara account connected nahi hai. /clone se connect karo.")
+    status = "🟢 Connected" if clone_processes.get(m.from_user.id) and clone_processes[m.from_user.id].returncode is None else "🟡 Saved (worker status unknown)"
+    await m.answer(
+        f"🤖 <b>SMART BOY AUTO REPLY</b>\n\n"
+        f"🆔 User ID: <code>{m.from_user.id}</code>\n"
+        f"👤 Account: {html.escape(row.get('first_name', 'Telegram user'))}\n"
+        f"📡 Status: {status}\n\n"
+        "Disconnect: /deleteclone",
+        parse_mode="HTML", reply_markup=clone_keyboard()
+    )
 
 @dp.message(Command("deleteclone"))
 async def delete_clone(m: Message):
-    if IS_CLONE_WORKER:
+    if IS_CLONE_WORKER or not m.from_user:
         return
-    if not m.from_user:
-        return
-    arg = (m.text or "").partition(" ")[2].strip().lstrip("@")
-    if not arg:
-        return await m.answer("Use: /deleteclone BOT_USERNAME ya BOT_ID")
-    query = {"owner_id": m.from_user.id}
-    if arg.isdigit():
-        query["_id"] = int(arg)
-    else:
-        query["username"] = arg
-    row = await clones.find_one(query)
+    row = await user_sessions.find_one({"_id": m.from_user.id})
     if not row:
-        return await m.answer("Tumhara ye clone nahi mila.")
-    proc = clone_processes.pop(int(row["_id"]), None)
+        return await m.answer("Tumhara koi connected account nahi mila.")
+    proc = clone_processes.pop(m.from_user.id, None)
     if proc and proc.returncode is None:
         proc.terminate()
         try:
             await asyncio.wait_for(proc.wait(), timeout=5)
         except asyncio.TimeoutError:
             proc.kill()
-    await clones.delete_one({"_id": row["_id"], "owner_id": m.from_user.id})
-    await m.answer(f"✅ Clone @{html.escape(row.get('username') or str(row['_id']))} delete kar diya.")
+    await user_sessions.delete_one({"_id": m.from_user.id, "owner_id": m.from_user.id})
+    await m.answer("✅ String Session disconnect kar diya. Auto Reply band ho gaya.")
 
 @dp.message(F.text, lambda m: bool(m.from_user and m.chat.type == ChatType.PRIVATE and m.from_user.id in clone_waiting))
-async def receive_clone_token(m: Message):
+async def receive_user_session(m: Message):
     if IS_CLONE_WORKER or not m.from_user or m.chat.type != ChatType.PRIVATE:
         return
     expires = clone_waiting.get(m.from_user.id)
@@ -219,47 +305,58 @@ async def receive_clone_token(m: Message):
     if time.time() > expires:
         clone_waiting.pop(m.from_user.id, None)
         return await m.answer("Setup expire ho gaya. Dobara /clone bhejo.")
-    token = (m.text or "").strip()
-    if not re.fullmatch(r"[0-9]{5,15}:[A-Za-z0-9_-]{20,}", token):
-        return await m.answer("Token format sahi nahi lag raha. BotFather se poora token bhejo, ya /cancelclone.")
+    session_string = (m.text or "").strip()
     try:
         await m.delete()
     except Exception:
         pass
-    test_bot = None
+    test_client = None
     try:
-        test_bot = Bot(token)
-        info = await test_bot.get_me()
-        if info.id == (await bot.get_me()).id:
+        test_client = PyroClient(
+            "smart_boy_session_verify", api_id=API_ID, api_hash=API_HASH,
+            session_string=session_string, in_memory=True
+        )
+        await test_client.start()
+        account = await test_client.get_me()
+        if account.id != m.from_user.id:
+            await test_client.stop()
             clone_waiting.pop(m.from_user.id, None)
-            return await m.answer("Ye main SMART BOY bot ka token hai. Apne alag bot ka token bhejo.")
-        owner_existing = await clones.find_one({"_id": info.id})
-        if owner_existing:
-            clone_waiting.pop(m.from_user.id, None)
-            return await m.answer("Ye bot pehle se clone system mein registered hai.")
-        encrypted = encrypt_clone_token(token)
+            return await m.answer(
+                f"❌ Session ka User ID match nahi hua.\n"
+                f"Session ID: <code>{account.id}</code>\n"
+                f"Tumhari ID: <code>{m.from_user.id}</code>\n\n"
+                "Apne hi Telegram account ki String Session bhejo.",
+                parse_mode="HTML"
+            )
+        await test_client.stop()
+        encrypted = encrypt_clone_token(session_string)
         doc = {
-            "_id": info.id, "owner_id": m.from_user.id,
-            "username": info.username or "", "first_name": info.first_name,
-            "token_enc": encrypted, "created_at": datetime.now(timezone.utc).isoformat()
+            "_id": account.id, "owner_id": m.from_user.id,
+            "first_name": account.first_name or "Telegram user",
+            "session_enc": encrypted,
+            "created_at": datetime.now(timezone.utc).isoformat()
         }
-        await clones.insert_one(doc)
-        await start_clone_process(doc)
+        await user_sessions.replace_one({"_id": account.id}, doc, upsert=True)
+        await start_userbot_process(doc)
         clone_waiting.pop(m.from_user.id, None)
         await m.answer(
-            f"🎉 <b>BOT CLONE READY!</b>\n\n"
-            f"🤖 @{html.escape(info.username or info.first_name)}\n"
-            f"🔗 https://t.me/{info.username}\n\n"
-            "Ab tumhara clone alag bot ki tarah AI chat, games, welcome aur auto-reply chalayega.\n"
-            "Manage: /myclone | Delete: /deleteclone",
-            parse_mode="HTML"
+            "🎉 <b>STRING SESSION CONNECTED!</b>\n\n"
+            f"👤 Account: {html.escape(account.first_name or 'Telegram user')}\n"
+            f"🆔 User ID: <code>{account.id}</code>\n"
+            "🟢 Auto Reply worker start ho gaya. Private chats mein reply karega; groups mein sirf mention/reply par.\n\n"
+            "/myclone — status | /deleteclone — disconnect",
+            parse_mode="HTML", reply_markup=clone_keyboard()
         )
     except Exception as exc:
-        log.warning("Clone token verification failed: %s", type(exc).__name__)
-        await m.answer("❌ Token verify nahi hua. BotFather se naya token check karke /clone dobara try karo.")
+        log.warning("String session verification failed: %s", type(exc).__name__)
+        clone_waiting.pop(m.from_user.id, None)
+        await m.answer("❌ Session verify nahi hua. Apni fresh String Session generate karke /clone dobara try karo.")
     finally:
-        if test_bot:
-            await test_bot.session.close()
+        if test_client:
+            try:
+                await test_client.stop()
+            except Exception:
+                pass
 
 @dp.callback_query(F.data.startswith("clone:"))
 async def clone_menu_callback(q: CallbackQuery):
@@ -267,42 +364,32 @@ async def clone_menu_callback(q: CallbackQuery):
         return await q.answer()
     action = q.data.split(":", 1)[1]
     if action == "start":
-        if IS_CLONE_WORKER:
-            return await q.answer("Clone management main bot mein available hai.", show_alert=True)
         if q.message.chat.type != ChatType.PRIVATE:
-            return await q.answer("Clone setup private chat mein karo.", show_alert=True)
-        if not CLONE_ENCRYPTION_KEY:
-            return await q.answer("Clone system setup pending hai.", show_alert=True)
+            return await q.answer("Private chat mein setup karo.", show_alert=True)
+        if not CLONE_ENCRYPTION_KEY or not API_ID or not API_HASH:
+            return await q.answer("Owner ko Railway API_ID, API_HASH aur CLONE_ENCRYPTION_KEY set karna hoga.", show_alert=True)
         clone_waiting[q.from_user.id] = time.time() + 600
         await q.message.answer(
-            "🤖 <b>SMART BOY • BOT CLONE</b>\n\n"
-            "BotFather se apne bot ka API token copy karke yahan bhejo.\n"
-            "Token verification ke baad message delete kar diya jayega.\n\n"
-            "⏳ Setup 10 minutes tak active rahega.",
+            "🤖 <b>STRING SESSION SETUP</b>\n\nApni String Session bhejo. Session private rakho; verification ke baad message delete hoga.\n\n⏳ 10 minutes active.",
             parse_mode="HTML", reply_markup=clone_keyboard()
         )
-        await q.answer("Clone setup started")
+        await q.answer("Setup started")
     elif action == "list":
-        rows = await clones.find({"owner_id": q.from_user.id}).to_list(length=50)
-        if not rows:
-            await q.answer("Abhi koi clone nahi hai.", show_alert=True)
+        row = await user_sessions.find_one({"_id": q.from_user.id})
+        if not row:
+            await q.answer("Abhi koi account connected nahi hai.", show_alert=True)
         else:
-            lines = ["🤖 <b>TUMHARE CLONE BOTS</b>"]
-            for row in rows:
-                uname = ("@" + row["username"]) if row.get("username") else str(row["_id"])
-                lines.append(f"• {html.escape(uname)} — ID: <code>{row['_id']}</code>")
-            await q.message.answer("\n".join(lines), parse_mode="HTML", reply_markup=clone_keyboard())
+            await q.message.answer(
+                f"🆔 User ID: <code>{q.from_user.id}</code>\n"
+                f"👤 {html.escape(row.get('first_name', 'Telegram user'))}\n"
+                "Manage: /myclone | Disconnect: /deleteclone",
+                parse_mode="HTML", reply_markup=clone_keyboard()
+            )
             await q.answer()
-    elif action == "userid":
-        await q.message.answer(
-            f"🆔 <b>Your Telegram User ID</b>\n<code>{q.from_user.id}</code>",
-            parse_mode="HTML"
-        )
-        await q.answer("Your ID")
     elif action == "cancel":
         clone_waiting.pop(q.from_user.id, None)
-        await q.answer("Clone setup cancelled")
-        await q.message.answer("Clone setup cancelled.", reply_markup=clone_keyboard())
+        await q.answer("Setup cancelled")
+        await q.message.answer("Setup cancelled.", reply_markup=clone_keyboard())
 
 @dp.message(CommandStart())
 async def start(m: Message):
@@ -492,9 +579,11 @@ async def main():
       __import__("aiogram").types.BotCommand(command="deleteclone",description="Delete your clone bot"),
       __import__("aiogram").types.BotCommand(command="cancelclone",description="Cancel clone setup")
     ])
+    if os.getenv("IS_USERBOT_WORKER") == "1":
+        await run_userbot_worker()
+        return
     log.info("SMART BOY fun bot starting")
-    if not IS_CLONE_WORKER:
-        await restore_clones()
+    await restore_clones()
     await dp.start_polling(bot)
 
 if __name__=="__main__":
