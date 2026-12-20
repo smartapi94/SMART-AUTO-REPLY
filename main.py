@@ -75,7 +75,7 @@ async def generate_ai_reply(bot_id: int, message: Message) -> str:
     user_id = message.from_user.id
     user_name = message.from_user.full_name or "friend"
     record = await chat_memory_col.find_one({"bot_id": bot_id, "user_id": user_id}, {"history": 1}) or {}
-    history = record.get("history", [])[-12:]
+    history = record.get("history", [])[-24:]
     contents = []
     for item in history:
         if item.get("role") in ("user", "model") and item.get("text"):
