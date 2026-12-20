@@ -153,8 +153,33 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
     @dp.message(CommandStart())
     async def start_handler(message: Message):
         cfg = await owner_settings(bot_id)
-        welcome = cfg.get("welcome", "👋 Welcome! Use /help to configure your auto-reply bot.")
-        await message.answer(welcome)
+        if not message.from_user:
+            return
+        user = message.from_user
+        stats = await progress_col.find_one({"bot_id": bot_id, "user_id": user.id}) or {}
+        xp = int(stats.get("xp", 0))
+        level, needed = level_for_xp(xp)
+        first_seen = not bool(stats.get("started"))
+        await progress_col.update_one(
+            {"bot_id": bot_id, "user_id": user.id},
+            {"$set": {"started": True, "display_name": user.full_name}},
+            upsert=True
+        )
+        greeting = "Welcome" if first_seen else "Welcome back"
+        welcome = cfg.get("welcome")
+        if welcome:
+            welcome = welcome.replace("{name}", user.full_name)
+            welcome = welcome.replace("{username}", f"@{user.username}" if user.username else user.full_name)
+        else:
+            welcome = (
+                f"💞 **{greeting}, {user.full_name}!**\n\n"
+                "I'm your friendly chat companion. Tell me about your day, "
+                "or invite your friends to chat and play games together.\n\n"
+                f"⭐ **Level {level} · {needed} XP to level {level + 1}**\n"
+                "🎁 /daily · Claim your daily virtual coins + XP\n"
+                "💬 Just send me a message to chat!"
+            )
+        await message.answer(welcome, parse_mode="Markdown")
 
     @dp.message(Command("help"))
     async def help_handler(message: Message):
