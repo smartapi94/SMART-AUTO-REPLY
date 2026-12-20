@@ -490,6 +490,19 @@ async def run_clone(token: str, bot_id: int):
     bot_name = me.first_name or me.username or "this bot"
     bot_username = me.username or ""
     dp = make_clone_dispatcher(bot, bot_id, bot_name, bot_username)
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Open bot menu"),
+        BotCommand(command="help", description="Show all commands"),
+        BotCommand(command="chatbot", description="Turn AI replies on or off"),
+        BotCommand(command="lang", description="Set reply language"),
+        BotCommand(command="mystickers", description="View saved stickers"),
+        BotCommand(command="addsticker", description="Save a sticker by replying"),
+        BotCommand(command="delstickers", description="Delete saved stickers"),
+        BotCommand(command="daily", description="Claim daily reward"),
+        BotCommand(command="promo", description="Manage invite preferences"),
+        BotCommand(command="uno", description="Invite friends to UNO"),
+        BotCommand(command="tagall", description="Mention recently seen members"),
+    ])
     running_bots[str(bot_id)] = bot
     try:
         await dp.start_polling(bot, handle_signals=False, close_bot_session=False)
