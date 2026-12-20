@@ -34,14 +34,14 @@ def decrypt(value: str) -> str:
 
 def main_menu_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="➕ Add New Bot", callback_data="menu_add"),
-         InlineKeyboardButton(text="🤖 My Bots", callback_data="menu_bots")],
-        [InlineKeyboardButton(text="📊 Dashboard", callback_data="menu_dashboard"),
-         InlineKeyboardButton(text="📈 Statistics", callback_data="menu_stats")],
-        [InlineKeyboardButton(text="⚙️ Settings", callback_data="menu_settings"),
-         InlineKeyboardButton(text="❔ Help", callback_data="menu_help")],
-        [InlineKeyboardButton(text="🔐 String Session Generator", url=GENERATOR_URL)],
-        [InlineKeyboardButton(text="💬 Support", url="https://t.me/SMART_MUSIC_SUPPORT")]
+        [InlineKeyboardButton(text="✦ CONNECT NEW BOT", callback_data="menu_add")],
+        [InlineKeyboardButton(text="🤖 MY BOTS", callback_data="menu_bots"),
+         InlineKeyboardButton(text="▣ DASHBOARD", callback_data="menu_dashboard")],
+        [InlineKeyboardButton(text="◈ STATISTICS", callback_data="menu_stats"),
+         InlineKeyboardButton(text="⚙ SETTINGS", callback_data="menu_settings")],
+        [InlineKeyboardButton(text="⌘ COMMAND GUIDE", callback_data="menu_help")],
+        [InlineKeyboardButton(text="🔐 STRING SESSION GENERATOR", url=GENERATOR_URL)],
+        [InlineKeyboardButton(text="✉ OFFICIAL SUPPORT", url="https://t.me/SMART_MUSIC_SUPPORT")]
     ])
 
 def generator_keyboard():
@@ -192,10 +192,17 @@ main_dp = Dispatcher()
 @main_dp.message(CommandStart())
 async def manager_start(message: Message):
     await message.answer(
-        "✦ SMART BOY • AUTO REPLY ✦\n\n"
-        "Welcome to your personal bot manager.\n"
-        "Connect your Telegram bots, manage auto-replies and track activity from one place.\n\n"
-        "Choose an option below or use /help to see all commands.",
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "      ✦  SMART BOY  ✦\n"
+        "       PREMIUM MANAGER\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        "Welcome to your personal control panel.\n"
+        "Connect and manage your Telegram bots with a clean, secure dashboard.\n\n"
+        "◆ Quick Access\n"
+        "Choose a service from the menu below.\n\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "  POWERED BY  @SMART_OPll\n"
+        "━━━━━━━━━━━━━━━━━━━━",
         reply_markup=main_menu_keyboard()
     )
 
@@ -224,11 +231,16 @@ async def dashboard(message: Message):
         return
     count = await bots_col.count_documents({"owner_id": message.from_user.id, "active": True})
     await message.answer(
-        "✦ SMART BOY • PREMIUM DASHBOARD ✦\n\n"
-        f"🤖 Connected Bots: {count}\n"
-        "🛡️ Token Storage: Encrypted\n"
-        "⚡ Status: Manager Online\n\n"
-        "Select a quick action:",
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "       ◈ CONTROL CENTER ◈\n"
+        "━━━━━━━━━━━━━━━━━━━━\n\n"
+        f"🤖  CONNECTED BOTS   :  {count}\n"
+        "🛡  TOKEN SECURITY   :  ENCRYPTED\n"
+        "⚡  MANAGER STATUS   :  ONLINE\n\n"
+        "Select a section to continue.\n\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "  SMART BOY  •  @SMART_OPll\n"
+        "━━━━━━━━━━━━━━━━━━━━",
         reply_markup=main_menu_keyboard()
     )
 
