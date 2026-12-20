@@ -5,7 +5,7 @@ from contextlib import suppress
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from cryptography.fernet import Fernet, InvalidToken
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
@@ -31,6 +31,18 @@ def encrypt(value: str) -> str:
 
 def decrypt(value: str) -> str:
     return fernet.decrypt(value.encode()).decode()
+
+def main_menu_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="➕ Add New Bot", callback_data="menu_add"),
+         InlineKeyboardButton(text="🤖 My Bots", callback_data="menu_bots")],
+        [InlineKeyboardButton(text="📊 Dashboard", callback_data="menu_dashboard"),
+         InlineKeyboardButton(text="📈 Statistics", callback_data="menu_stats")],
+        [InlineKeyboardButton(text="⚙️ Settings", callback_data="menu_settings"),
+         InlineKeyboardButton(text="❔ Help", callback_data="menu_help")],
+        [InlineKeyboardButton(text="🔐 String Session Generator", url=GENERATOR_URL)],
+        [InlineKeyboardButton(text="💬 Support", url="https://t.me/SMART_MUSIC_SUPPORT")]
+    ])
 
 def generator_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[[
@@ -180,13 +192,11 @@ main_dp = Dispatcher()
 @main_dp.message(CommandStart())
 async def manager_start(message: Message):
     await message.answer(
-        "✨ SMART BOY AUTO REPLY\n\n"
-        "Add your own Telegram bot and manage auto-replies.\n"
-        "Use /addbot to connect a BotFather token.\n"
-        "Use /mybots to view your bots.\n"
-        "Use /dashboard for your dashboard.\n\n"
-        "String Session Generator:",
-        reply_markup=generator_keyboard()
+        "✦ SMART BOY • AUTO REPLY ✦\n\n"
+        "Welcome to your personal bot manager.\n"
+        "Connect your Telegram bots, manage auto-replies and track activity from one place.\n\n"
+        "Choose an option below or use /help to see all commands.",
+        reply_markup=main_menu_keyboard()
     )
 
 @main_dp.message(Command("addbot"))
@@ -213,7 +223,97 @@ async def dashboard(message: Message):
     if not message.from_user:
         return
     count = await bots_col.count_documents({"owner_id": message.from_user.id, "active": True})
-    await message.answer(f"📊 SMART BOY Dashboard\nConnected bots: {count}\nUse /mybots to manage your bots.")
+    await message.answer(
+        "✦ SMART BOY • PREMIUM DASHBOARD ✦\n\n"
+        f"🤖 Connected Bots: {count}\n"
+        "🛡️ Token Storage: Encrypted\n"
+        "⚡ Status: Manager Online\n\n"
+        "Select a quick action:",
+        reply_markup=main_menu_keyboard()
+    )
+
+@main_dp.message(Command("stats"))
+async def stats(message: Message):
+    if not message.from_user:
+        return
+    count = await bots_col.count_documents({"owner_id": message.from_user.id, "active": True})
+    await message.answer(
+        "📈 YOUR STATISTICS\n\n"
+        f"🤖 Active connected bots: {count}\n"
+        "📨 Auto-reply rules are managed inside each connected bot with /addkeyword.\n"
+        "Use /mybots to view your connected bots.",
+        reply_markup=main_menu_keyboard()
+    )
+
+@main_dp.message(Command("settings"))
+async def manager_settings(message: Message):
+    await message.answer(
+        "⚙️ MANAGER SETTINGS\n\n"
+        "• Bot tokens are encrypted before storage.\n"
+        "• Manage each connected bot with /help in that bot.\n"
+        "• Disconnect a bot with /removebot BOT_ID.\n",
+        reply_markup=main_menu_keyboard()
+    )
+
+@main_dp.message(Command("help"))
+async def manager_help(message: Message):
+    await message.answer(
+        "❔ SMART BOY COMMANDS\n\n"
+        "/start — Open main menu\n"
+        "/addbot — Connect your bot\n"
+        "/mybots — View connected bots\n"
+        "/dashboard — Open dashboard\n"
+        "/stats — View statistics\n"
+        "/settings — Manager settings\n"
+        "/removebot BOT_ID — Disconnect a bot\n"
+        "/help — Show this help",
+        reply_markup=main_menu_keyboard()
+    )
+
+@main_dp.callback_query(F.data.startswith("menu_"))
+async def menu_callbacks(callback: CallbackQuery):
+    if not callback.message:
+        await callback.answer()
+        return
+    action = callback.data.removeprefix("menu_")
+    await callback.answer()
+    if action == "add":
+        await callback.message.answer(
+            "➕ ADD YOUR BOT\n\nSend your BotFather bot token here in this private chat. "
+            "It will be validated and encrypted before storage. Never send a user-account String Session."
+        )
+    elif action == "bots":
+        if not callback.from_user:
+            return
+        items = await bots_col.find(
+            {"owner_id": callback.from_user.id, "active": True},
+            {"bot_id": 1, "username": 1}
+        ).to_list(length=50)
+        if not items:
+            await callback.message.answer("No bots connected yet. Tap Add New Bot or use /addbot.")
+        else:
+            lines = [f"• @{x.get('username') or 'unknown'} (ID: {x['bot_id']})" for x in items]
+            await callback.message.answer("🤖 YOUR CONNECTED BOTS\n\n" + "\n".join(lines))
+    elif action == "dashboard":
+        if callback.from_user:
+            count = await bots_col.count_documents({"owner_id": callback.from_user.id, "active": True})
+            await callback.message.answer(
+                f"✦ SMART BOY DASHBOARD ✦\n\n🤖 Connected Bots: {count}\n⚡ Manager: Online",
+                reply_markup=main_menu_keyboard()
+            )
+    elif action == "stats":
+        if callback.from_user:
+            count = await bots_col.count_documents({"owner_id": callback.from_user.id, "active": True})
+            await callback.message.answer(f"📈 STATISTICS\n\nActive connected bots: {count}")
+    elif action == "settings":
+        await callback.message.answer(
+            "⚙️ SETTINGS\n\nTokens are encrypted at rest. Use /removebot BOT_ID to disconnect a bot. "
+            "Use /help for the full command list."
+        )
+    elif action == "help":
+        await callback.message.answer(
+            "❔ COMMANDS\n/start • /addbot • /mybots • /dashboard • /stats • /settings • /removebot • /help"
+        )
 
 @main_dp.message(Command("removebot"))
 async def remove_bot(message: Message):
