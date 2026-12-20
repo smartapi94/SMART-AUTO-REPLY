@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import aiohttp
 from contextlib import suppress
 
 from aiogram import Bot, Dispatcher, F
@@ -23,6 +24,9 @@ mongo = AsyncIOMotorClient(MONGO_URI)
 db = mongo["smart_auto_reply"]
 bots_col = db["connected_bots"]
 settings_col = db["bot_settings"]
+chat_memory_col = db["chat_memory"]
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 tasks: dict[str, asyncio.Task] = {}
 running_bots: dict[str, Bot] = {}
 GENERATOR_URL = "https://telegram.tools/session-string-generator"
@@ -62,6 +66,59 @@ def generator_keyboard():
 async def owner_settings(bot_id: int) -> dict:
     data = await settings_col.find_one({"bot_id": bot_id}) or {}
     return data
+
+async def generate_ai_reply(bot_id: int, message: Message) -> str:
+    if not GEMINI_API_KEY:
+        return "AI chat abhi configure nahi hua hai. Bot owner se GEMINI_API_KEY set karne ko kahiye."
+    if not message.from_user:
+        return "Sorry, main abhi iska jawab nahi de pa raha hoon."
+    user_id = message.from_user.id
+    user_name = message.from_user.full_name or "friend"
+    record = await chat_memory_col.find_one({"bot_id": bot_id, "user_id": user_id}, {"history": 1}) or {}
+    history = record.get("history", [])[-12:]
+    contents = []
+    for item in history:
+        if item.get("role") in ("user", "model") and item.get("text"):
+            contents.append({"role": item["role"], "parts": [{"text": item["text"]}]})
+    contents.append({"role": "user", "parts": [{"text": message.text or ""}]})
+    system_prompt = (
+        "You are a friendly, natural Telegram chat companion. Reply like a real helpful "
+        "person, not like a formal assistant. Understand Hindi, Hinglish and English and "
+        "reply in the language the user uses. Keep replies concise and warm. "
+        "Use the user's name naturally when appropriate, but do not repeat it in every reply. "
+        "Remember relevant details from the conversation history. Never claim to be a human. "
+        "Do not invent personal facts, and do not send promotional messages unless the user asks. "
+        f"The Telegram user's display name is {user_name!r}."
+    )
+    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+           + GEMINI_MODEL + ":generateContent?key=" + GEMINI_API_KEY)
+    payload = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.8, "maxOutputTokens": 350}
+    }
+    timeout = aiohttp.ClientTimeout(total=25)
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with session.post(url, json=payload) as response:
+            data = await response.json(content_type=None)
+            if response.status != 200:
+                log.warning("Gemini request failed: status=%s", response.status)
+                raise RuntimeError("AI provider request failed")
+    candidates = data.get("candidates") or []
+    parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+    answer = " ".join(p.get("text", "") for p in parts if p.get("text")).strip()
+    if not answer:
+        raise RuntimeError("AI provider returned an empty response")
+    new_history = history + [
+        {"role": "user", "text": message.text or ""},
+        {"role": "model", "text": answer}
+    ]
+    await chat_memory_col.update_one(
+        {"bot_id": bot_id, "user_id": user_id},
+        {"$set": {"history": new_history[-24:], "user_name": user_name}},
+        upsert=True
+    )
+    return answer
 
 async def is_bot_owner(bot_id: int, user_id: int | None) -> bool:
     if user_id is None:
@@ -164,15 +221,20 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
 
     @dp.message(F.text & ~F.text.startswith("/"))
     async def auto_reply(message: Message):
+        if message.chat.type != "private":
+            return
         cfg = await owner_settings(bot_id)
-        text = (message.text or "").lower()
+        incoming = (message.text or "").lower()
         for keyword, reply in cfg.get("keywords", {}).items():
-            if keyword in text:
+            if keyword in incoming:
                 await message.reply(reply)
                 return
-        if cfg.get("promo_enabled") and cfg.get("promo") and message.chat.type == "private":
-            # Promotional content is opt-in and limited to a private conversation with the bot.
-            await message.answer(cfg["promo"])
+        try:
+            answer = await generate_ai_reply(bot_id, message)
+            await message.answer(answer)
+        except Exception:
+            log.exception("AI auto-reply failed for bot_id=%s", bot_id)
+            await message.answer("Sorry, abhi reply generate nahi ho pa raha. Thodi der baad try karein.")
 
     return dp
 
