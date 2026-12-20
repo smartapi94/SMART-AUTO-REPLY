@@ -173,10 +173,12 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
         else:
             welcome = (
                 f"💞 **{greeting}, {user.full_name}!**\n\n"
-                "I'm your friendly chat companion. Tell me about your day, "
-                "or invite your friends to chat and play games together.\n\n"
-                f"⭐ **Level {level} · {needed} XP to level {level + 1}**\n"
-                "🎁 /daily · Claim your daily virtual coins + XP\n"
+                "I am your friendly chat companion. Tell me about your day, "
+                "or bring your friends for a round of UNO. We can pick up our chat here whenever you like.\n\n"
+                "I sometimes share group invites here. /promo manages your DM preferences.\n\n"
+                f"⭐️ Level {level} · {needed} XP to level {level + 1}\n"
+                "🎁 /daily · Claim $50 + 10–30 XP\n"
+                "🃏 /uno · Start an UNO game in a group\n"
                 "💬 Just send me a message to chat!"
             )
         await message.answer(welcome, parse_mode="Markdown")
@@ -220,7 +222,9 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
             "/addkeyword keyword | reply - add a keyword reply\n"
             "/delkeyword keyword - remove keyword\n"
             "/setpromo text - set your promo text\n"
-            "/promo_on or /promo_off - toggle promo\n"
+            "/promo - manage your DM invite preferences\n"
+            "/promo on or /promo off - change invite preferences\n"
+            "/uno - start an UNO game in a group\n"
             "Only configure bots you own. Avoid unsolicited bulk messages."
         )
 
