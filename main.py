@@ -181,6 +181,33 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
             )
         await message.answer(welcome, parse_mode="Markdown")
 
+    @dp.message(Command("daily"))
+    async def daily_reward(message: Message):
+        if not message.from_user:
+            return
+        today = datetime.now(timezone.utc).date().isoformat()
+        reward_coins = 50
+        reward_xp = random.randint(10, 30)
+        result = await progress_col.update_one(
+            {"bot_id": bot_id, "user_id": message.from_user.id,
+             "last_daily": {"$ne": today}},
+            {"$set": {"last_daily": today, "display_name": message.from_user.full_name},
+             "$inc": {"coins": reward_coins, "xp": reward_xp}},
+            upsert=True
+        )
+        if result.modified_count == 0 and result.upserted_id is None:
+            await message.answer("⏳ You've already claimed today's reward. Come back tomorrow!")
+            return
+        stats = await progress_col.find_one({"bot_id": bot_id, "user_id": message.from_user.id}) or {}
+        level, needed = level_for_xp(int(stats.get("xp", 0)))
+        await message.answer(
+            f"🎁 **Daily reward claimed!**\\n\\n"
+            f"🪙 +{reward_coins} virtual coins\\n⭐ +{reward_xp} XP\\n"
+            f"💰 Balance: {int(stats.get('coins', 0))} coins\\n"
+            f"🏅 Level {level} · {needed} XP to level {level + 1}",
+            parse_mode="Markdown"
+        )
+
     @dp.message(Command("help"))
     async def help_handler(message: Message):
         await message.answer(
@@ -263,6 +290,8 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
     async def auto_reply(message: Message):
         if message.chat.type != "private":
             return
+        if message.from_user:
+            await add_user_xp(bot_id, message.from_user.id, 1)
         cfg = await owner_settings(bot_id)
         incoming = (message.text or "").lower()
         for keyword, reply in cfg.get("keywords", {}).items():
