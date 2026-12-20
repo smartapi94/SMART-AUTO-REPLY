@@ -310,6 +310,14 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
     async def sticker_auto_reply(message: Message):
         if message.chat.type != "private":
             return
+        # Automatically save each sticker received in this bot's private chat.
+        # Only Telegram file_id is stored; no media file is downloaded.
+        file_id = message.sticker.file_id
+        await saved_stickers_col.update_one(
+            {"bot_id": bot_id, "file_id": file_id},
+            {"$setOnInsert": {"bot_id": bot_id, "file_id": file_id}},
+            upsert=True
+        )
         cfg = await owner_settings(bot_id)
         if not cfg.get("chatbot_enabled", True):
             return
@@ -332,8 +340,8 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
             "/lang code - set your reply language\n"
             "/clone - connect another BotFather bot\n"
             "/tagall - mention up to 50 recently seen members (admins only)\n"
-            "/addsticker - save a sticker by replying to it (owner only)\n"
-            "/mystickers - count saved stickers (owner only)\n"
+            "/addsticker - manually save a sticker by replying to it (owner only)\n"
+            "/mystickers - count auto-saved stickers (owner only)\n"
             "/delstickers - delete saved stickers (owner only)\n"
             "Only configure bots you own. Avoid unsolicited bulk messages."
         )
