@@ -32,6 +32,7 @@ def clone_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="Create Clone", callback_data="clone:start", style="success")],
         [InlineKeyboardButton(text="My Clones", callback_data="clone:list", style="primary")],
+        [InlineKeyboardButton(text="My User ID", callback_data="clone:userid", style="primary")],
         [InlineKeyboardButton(text="Cancel Setup", callback_data="clone:cancel", style="danger")]
     ])
 
@@ -292,6 +293,12 @@ async def clone_menu_callback(q: CallbackQuery):
                 lines.append(f"• {html.escape(uname)} — ID: <code>{row['_id']}</code>")
             await q.message.answer("\n".join(lines), parse_mode="HTML", reply_markup=clone_keyboard())
             await q.answer()
+    elif action == "userid":
+        await q.message.answer(
+            f"🆔 <b>Your Telegram User ID</b>\n<code>{q.from_user.id}</code>",
+            parse_mode="HTML"
+        )
+        await q.answer("Your ID")
     elif action == "cancel":
         clone_waiting.pop(q.from_user.id, None)
         await q.answer("Clone setup cancelled")
