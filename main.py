@@ -69,9 +69,10 @@ async def ai_reply(message: Message):
         return "Connection mein issue hai. Thodi der baad phir baat karte hain."
 
 async def change_coins(uid, amount):
-    await players.update_one({"user_id":uid},{"$inc":{"coins":amount},"$setOnInsert":{"last_daily":""}},upsert=True)
+    await players.update_one({"user_id":uid},{"$setOnInsert":{"coins":100,"last_daily":""}},upsert=True)
+    await players.update_one({"user_id":uid},{"$inc":{"coins":amount}},upsert=True)
     row = await players.find_one({"user_id":uid}) or {}
-    return int(row.get("coins",0))
+    return int(row.get("coins",100))
 
 @dp.message(CommandStart())
 async def start(m: Message):
