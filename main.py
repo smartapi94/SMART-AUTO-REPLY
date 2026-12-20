@@ -168,7 +168,20 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
             {"$set": {"started": True, "display_name": message.from_user.full_name}},
             upsert=True
         )
-        # Keep /start quiet; users can open Telegram's command menu or use /help.
+        welcome_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text="👥 SUPPORT GROUP", url="https://t.me/SMART_MUSIC_SUPPORT"),
+                InlineKeyboardButton(text="📢 OUR CHANNEL", url="https://t.me/GIRLS_BOYS_DP_STYLISH")
+            ]
+        ])
+        await message.answer(
+            "🌸 SMART BOY AUTO REPLY 🌸\n\n"
+            "ʜᴇʟʟᴏ! ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ ᴍʏ ᴀssɪsᴛᴀɴᴛ 🤖\n\n"
+            "✨ ᴀᴜᴛᴏ ʀᴇᴘʟʏ ʀᴇᴀᴅʏ\n"
+            "💬 sᴇɴᴅ ᴀ ᴍᴇssᴀɢᴇ ᴛᴏ ɢᴇᴛ sᴛᴀʀᴛᴇᴅ\n\n"
+            "♡ POWERED BY @SMART_OPll ♡",
+            reply_markup=welcome_keyboard
+        )
         return
 
     @dp.message(Command("daily"))
