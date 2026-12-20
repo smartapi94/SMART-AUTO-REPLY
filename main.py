@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import os
+import random
+from datetime import datetime, timezone
 import aiohttp
 from contextlib import suppress
 
@@ -25,6 +27,7 @@ db = mongo["smart_auto_reply"]
 bots_col = db["connected_bots"]
 settings_col = db["bot_settings"]
 chat_memory_col = db["chat_memory"]
+progress_col = db["user_progress"]
 SMART_CHAT_API_URL = os.getenv("SMART_CHAT_API_URL", "https://smart-chat-api-production.up.railway.app").strip().rstrip("/")
 SMART_CHAT_API_KEY = os.getenv("SMART_CHAT_API_KEY", "").strip()
 tasks: dict[str, asyncio.Task] = {}
