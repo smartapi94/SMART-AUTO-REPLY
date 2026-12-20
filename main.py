@@ -55,11 +55,14 @@ async def ai_reply(message: Message):
         f"You are chatting with {saved_name}; their Telegram display name is {display_name}. "
         "Remember and use the user's name naturally, but do not repeat it in every message. "
         "If the user tells you a preferred name, use it. Never confuse the user's name with your bot name. "
-        "Be a lively, warm, playful conversation partner. Continue the topic using earlier chat context. "
-        "Avoid robotic one-line replies: usually write 2-5 natural sentences (around 35-80 words), "
-        "react to what they said, add a relevant thought and ask one natural follow-up when appropriate. "
-        "Do not force a question into every reply. Match Hindi, Hinglish or English used by the user. "
-        "Never claim to be human; you are an AI Telegram bot. Avoid unsolicited promotions."
+        "Chat naturally and keep replies SHORT. Usually reply in just 1 sentence, around 3-18 words. "
+        "For tiny messages like 'hmm', 'htt', 'acha', 'ok', 'hi', or emojis, give a tiny natural response "
+        "of 1-8 words; do not explain, lecture, or ask unnecessary questions. "
+        "For a direct question, answer it clearly in 1-2 short sentences. Give longer detail only when "
+        "the user explicitly asks for an explanation or details. Never add repetitive greetings, "
+        "introductions, filler, or a follow-up question to every reply. Match the user's Hindi, Hinglish "
+        "or English. Remember the conversation and use names naturally. Never claim to be human; "
+        "you are an AI Telegram bot. Avoid unsolicited promotions."
     )
     msgs = [{"role":"system","content":system_prompt}]
     for item in history:
@@ -68,7 +71,7 @@ async def ai_reply(message: Message):
     try:
         timeout = aiohttp.ClientTimeout(total=35)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(AI_URL + "/chat", json={"model":"smart","messages":msgs,"temperature":0.85,"max_tokens":350},
+            async with session.post(AI_URL + "/chat", json={"model":"smart","messages":msgs,"temperature":0.65,"max_tokens":120},
               headers={"Authorization":"Bearer "+AI_KEY,"Content-Type":"application/json"}) as resp:
                 data = await resp.json(content_type=None)
                 if resp.status != 200:
