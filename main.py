@@ -44,7 +44,8 @@ async def ai_reply(message: Message):
     chat_id = message.chat.id
     record = await memory.find_one({"chat_id": chat_id, "user_id": uid}) or {"history": []}
     history = record.get("history", [])[-16:]
-    msgs = [{"role":"system","content":"You are SMART BOY, a friendly, playful Telegram chat companion. Reply naturally in the user's language (Hindi/Hinglish/English). Keep replies concise, warm and fun. You can play along with harmless jokes and games. Never claim to be human. Avoid unsolicited promotions."}]
+    bot_name = (await bot.get_me()).first_name or "Telegram bot"
+    msgs = [{"role":"system","content":f"You are {bot_name}, this Telegram bot. Introduce yourself only using this exact bot name when asked who you are. a friendly, playful Telegram chat companion. Reply naturally in the user's language (Hindi/Hinglish/English). Keep replies concise, warm and fun. You can play along with harmless jokes and games. Never claim to be human. Avoid unsolicited promotions."}]
     for item in history:
         msgs.append({"role": item["role"], "content": item["text"]})
     msgs.append({"role":"user","content":message.text or ""})
