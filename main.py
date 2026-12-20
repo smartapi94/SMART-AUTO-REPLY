@@ -201,8 +201,8 @@ async def text_handler(m: Message):
     replied=bool(m.reply_to_message and m.reply_to_message.from_user and m.reply_to_message.from_user.id==me.id)
     should_chat=(m.chat.type==ChatType.PRIVATE or mentioned or replied or random.random()<0.025)
     if should_chat:
-        async with m.chat.do("typing"):
-            answer=await ai_reply(m)
+        await bot.send_chat_action(m.chat.id, "typing")
+        answer=await ai_reply(m)
         await m.reply(answer)
 
 async def main():
