@@ -274,9 +274,9 @@ async def clone_menu_callback(q: CallbackQuery):
             return await q.answer("Clone system setup pending hai.", show_alert=True)
         clone_waiting[q.from_user.id] = time.time() + 600
         await q.message.answer(
-            "🤖 <b>SMART BOY • BOT CLONE</b>\\n\\n"
-            "BotFather se apne bot ka API token copy karke yahan bhejo.\\n"
-            "Token verification ke baad message delete kar diya jayega.\\n\\n"
+            "🤖 <b>SMART BOY • BOT CLONE</b>\n\n"
+            "BotFather se apne bot ka API token copy karke yahan bhejo.\n"
+            "Token verification ke baad message delete kar diya jayega.\n\n"
             "⏳ Setup 10 minutes tak active rahega.",
             parse_mode="HTML", reply_markup=clone_keyboard()
         )
@@ -290,7 +290,7 @@ async def clone_menu_callback(q: CallbackQuery):
             for row in rows:
                 uname = ("@" + row["username"]) if row.get("username") else str(row["_id"])
                 lines.append(f"• {html.escape(uname)} — ID: <code>{row['_id']}</code>")
-            await q.message.answer("\\n".join(lines), parse_mode="HTML", reply_markup=clone_keyboard())
+            await q.message.answer("\n".join(lines), parse_mode="HTML", reply_markup=clone_keyboard())
             await q.answer()
     elif action == "cancel":
         clone_waiting.pop(q.from_user.id, None)
@@ -299,7 +299,7 @@ async def clone_menu_callback(q: CallbackQuery):
 
 @dp.message(CommandStart())
 async def start(m: Message):
-    await m.answer("🌸 <b>Hey! SMART BOY FUN BOT is ready.</b>\n\nMujhse chat karo, games khelo aur group mein masti karo!\n\n"+menu(), parse_mode="HTML")
+    await m.answer("🌸 <b>Hey! SMART BOY FUN BOT is ready.</b>\n\nMujhse chat karo, games khelo aur group mein masti karo!\n\n"+menu(), parse_mode="HTML", reply_markup=clone_keyboard())
 
 @dp.message(Command("help"))
 async def help_cmd(m: Message): await m.answer(menu(), parse_mode="HTML", reply_markup=clone_keyboard())
