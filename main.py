@@ -41,6 +41,18 @@ async def owner_settings(bot_id: int) -> dict:
     data = await settings_col.find_one({"bot_id": bot_id}) or {}
     return data
 
+async def is_bot_owner(bot_id: int, user_id: int | None) -> bool:
+    if user_id is None:
+        return False
+    record = await bots_col.find_one({"bot_id": bot_id, "owner_id": user_id, "active": True}, {"_id": 1})
+    return record is not None
+
+async def require_bot_owner(message: Message, bot_id: int) -> bool:
+    if not await is_bot_owner(bot_id, message.from_user.id if message.from_user else None):
+        await message.reply("Only the owner who connected this bot can change its settings.")
+        return False
+    return True
+
 def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
     dp = Dispatcher()
 
@@ -64,6 +76,8 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
 
     @dp.message(Command("setwelcome"))
     async def set_welcome(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
         if not message.from_user:
             return
         value = message.text.partition(" ")[2].strip()
@@ -75,6 +89,8 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
 
     @dp.message(Command("addkeyword"))
     async def add_keyword(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
         value = message.text.partition(" ")[2]
         if "|" not in value:
             await message.reply("Usage: /addkeyword keyword | reply")
@@ -90,6 +106,8 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
 
     @dp.message(Command("delkeyword"))
     async def del_keyword(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
         keyword = message.text.partition(" ")[2].strip().lower()
         if not keyword:
             await message.reply("Usage: /delkeyword keyword")
@@ -99,6 +117,8 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
 
     @dp.message(Command("setpromo"))
     async def set_promo(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
         promo = message.text.partition(" ")[2].strip()
         if not promo:
             await message.reply("Usage: /setpromo Your promotional text")
@@ -108,11 +128,15 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
 
     @dp.message(Command("promo_on"))
     async def promo_on(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
         await settings_col.update_one({"bot_id": bot_id}, {"$set": {"promo_enabled": True}}, upsert=True)
         await message.reply("✅ Promo enabled. It is only shown as an optional configured response, not broadcast automatically.")
 
     @dp.message(Command("promo_off"))
     async def promo_off(message: Message):
+        if not await require_bot_owner(message, bot_id):
+            return
         await settings_col.update_one({"bot_id": bot_id}, {"$set": {"promo_enabled": False}}, upsert=True)
         await message.reply("✅ Promo disabled.")
 
