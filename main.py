@@ -188,12 +188,16 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
         today = datetime.now(timezone.utc).date().isoformat()
         reward_coins = 50
         reward_xp = random.randint(10, 30)
+        await progress_col.update_one(
+            {"bot_id": bot_id, "user_id": message.from_user.id},
+            {"$setOnInsert": {"coins": 0, "xp": 0}},
+            upsert=True
+        )
         result = await progress_col.update_one(
             {"bot_id": bot_id, "user_id": message.from_user.id,
              "last_daily": {"$ne": today}},
             {"$set": {"last_daily": today, "display_name": message.from_user.full_name},
-             "$inc": {"coins": reward_coins, "xp": reward_xp}},
-            upsert=True
+             "$inc": {"coins": reward_coins, "xp": reward_xp}}
         )
         if result.modified_count == 0 and result.upserted_id is None:
             await message.answer("⏳ You've already claimed today's reward. Come back tomorrow!")
