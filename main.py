@@ -295,7 +295,7 @@ async def delete_clone(m: Message):
     await user_sessions.delete_one({"_id": m.from_user.id, "owner_id": m.from_user.id})
     await m.answer("✅ String Session disconnect kar diya. Auto Reply band ho gaya.")
 
-@dp.message(F.text, lambda m: bool(m.from_user and m.chat.type == ChatType.PRIVATE and m.from_user.id in clone_waiting))
+@dp.message(F.text, lambda m: bool(m.from_user and m.chat.type == ChatType.PRIVATE and m.from_user.id in clone_waiting and not (m.text or "").startswith("/")))
 async def receive_user_session(m: Message):
     if IS_CLONE_WORKER or not m.from_user or m.chat.type != ChatType.PRIVATE:
         return
@@ -564,6 +564,9 @@ async def text_handler(m: Message):
         await send_mood_sticker(m, text, answer)
 
 async def main():
+    if os.getenv("IS_USERBOT_WORKER") == "1":
+        await run_userbot_worker()
+        return
     await bot.set_my_commands([
       __import__("aiogram").types.BotCommand(command="start",description="Start bot"),
       __import__("aiogram").types.BotCommand(command="help",description="Show commands"),
@@ -579,9 +582,6 @@ async def main():
       __import__("aiogram").types.BotCommand(command="deleteclone",description="Delete your clone bot"),
       __import__("aiogram").types.BotCommand(command="cancelclone",description="Cancel clone setup")
     ])
-    if os.getenv("IS_USERBOT_WORKER") == "1":
-        await run_userbot_worker()
-        return
     log.info("SMART BOY fun bot starting")
     await restore_clones()
     await dp.start_polling(bot)
