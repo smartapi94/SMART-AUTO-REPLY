@@ -201,7 +201,7 @@ async def delete_clone(m: Message):
     await clones.delete_one({"_id": row["_id"], "owner_id": m.from_user.id})
     await m.answer(f"✅ Clone @{html.escape(row.get('username') or str(row['_id']))} delete kar diya.")
 
-@dp.message(F.text)
+@dp.message(F.text, lambda m: bool(m.from_user and m.chat.type == ChatType.PRIVATE and m.from_user.id in clone_waiting))
 async def receive_clone_token(m: Message):
     if IS_CLONE_WORKER or not m.from_user or m.chat.type != ChatType.PRIVATE:
         return
