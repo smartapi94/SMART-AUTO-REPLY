@@ -1,8 +1,9 @@
-import asyncio, logging, os, random, html, re
+import asyncio, logging, os, random, html, re, sys, time
 from datetime import datetime, timezone
 import aiohttp
 from motor.motor_asyncio import AsyncIOMotorClient
 from aiogram import Bot, Dispatcher, F
+from cryptography.fernet import Fernet, InvalidToken
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, ChatMemberUpdated
 from aiogram.enums import ChatType
@@ -19,8 +20,48 @@ db = client["smart_boy_fun"]
 memory, settings, players = db.memory, db.settings, db.players
 keywords, stickers = db.keywords, db.stickers
 profiles = db.profiles
+clones = db.clones
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
+IS_CLONE_WORKER = os.getenv("IS_CLONE_WORKER", "0") == "1"
+CLONE_ENCRYPTION_KEY = os.getenv("CLONE_ENCRYPTION_KEY", "")
+clone_waiting = {}
+clone_processes = {}
+
+def encrypt_clone_token(token: str) -> str:
+    if not CLONE_ENCRYPTION_KEY:
+        raise RuntimeError("CLONE_ENCRYPTION_KEY is not configured")
+    return Fernet(CLONE_ENCRYPTION_KEY.encode()).encrypt(token.encode()).decode()
+
+def decrypt_clone_token(value: str) -> str:
+    if not CLONE_ENCRYPTION_KEY:
+        raise RuntimeError("CLONE_ENCRYPTION_KEY is not configured")
+    return Fernet(CLONE_ENCRYPTION_KEY.encode()).decrypt(value.encode()).decode()
+
+async def start_clone_process(doc):
+    bot_id = int(doc["_id"])
+    existing = clone_processes.get(bot_id)
+    if existing and existing.returncode is None:
+        return
+    token = decrypt_clone_token(doc["token_enc"])
+    env = os.environ.copy()
+    env["BOT_TOKEN"] = token
+    env["OWNER_ID"] = str(doc["owner_id"])
+    env["IS_CLONE_WORKER"] = "1"
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, os.path.abspath(__file__),
+        env=env, stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL
+    )
+    clone_processes[bot_id] = proc
+    log.info("Clone worker started for bot_id=%s", bot_id)
+
+async def restore_clones():
+    async for doc in clones.find({}):
+        try:
+            await start_clone_process(doc)
+        except Exception:
+            log.exception("Could not restore clone bot_id=%s", doc.get("_id"))
 
 TRUTH = ["Tumhara sabse funny secret kya hai?", "Kis member ka sense of humour best hai?", "Kabhi kisi ko impress karne ke liye jhooth bola hai?", "Tumhari sabse embarrassing memory kya hai?", "Aaj tak ka sabse bada crush kaun tha?"]
 DARE = ["Group mein ek funny voice note bhejo!", "Apne last used emoji se apna mood batao.", "Kisi member ko ek genuine compliment do.", "10 seconds mein apna favourite song type karo.", "Apne naam ka funny nickname banao."]
@@ -93,6 +134,124 @@ async def change_coins(uid, amount):
     await players.update_one({"user_id":uid},{"$inc":{"coins":amount}},upsert=True)
     row = await players.find_one({"user_id":uid}) or {}
     return int(row.get("coins",100))
+
+
+@dp.message(Command("clone"))
+async def clone_cmd(m: Message):
+    if IS_CLONE_WORKER:
+        return
+    if m.chat.type != ChatType.PRIVATE or not m.from_user:
+        return await m.reply("🔐 Clone setup ke liye mujhe private chat mein message karo.")
+    if not CLONE_ENCRYPTION_KEY:
+        return await m.answer("⚙️ Clone system setup pending hai. Owner ko Railway mein CLONE_ENCRYPTION_KEY variable add karna hoga.")
+    clone_waiting[m.from_user.id] = time.time() + 600
+    await m.answer(
+        "🤖 <b>SMART BOY • BOT CLONE</b>\n\n"
+        "BotFather se apne bot ka API token copy karke yahan bhejo.\n"
+        "Token sirf verification ke liye use hoga; message delete kar diya jayega.\n\n"
+        "⏳ Setup 10 minutes tak active rahega. /cancelclone se cancel karo.",
+        parse_mode="HTML"
+    )
+
+@dp.message(Command("cancelclone"))
+async def cancel_clone(m: Message):
+    if m.from_user:
+        clone_waiting.pop(m.from_user.id, None)
+    await m.answer("Clone setup cancelled.")
+
+@dp.message(Command("myclone"))
+async def my_clones(m: Message):
+    if IS_CLONE_WORKER:
+        return
+    if not m.from_user:
+        return
+    rows = await clones.find({"owner_id": m.from_user.id}).to_list(length=50)
+    if not rows:
+        return await m.answer("Abhi tumhara koi clone nahi hai. /clone se banao.")
+    lines = ["🤖 <b>TUMHARE CLONE BOTS</b>"]
+    for row in rows:
+        uname = ("@" + row["username"]) if row.get("username") else str(row["_id"])
+        lines.append(f"• {html.escape(uname)} — ID: <code>{row['_id']}</code>")
+    await m.answer("\n".join(lines), parse_mode="HTML")
+
+@dp.message(Command("deleteclone"))
+async def delete_clone(m: Message):
+    if IS_CLONE_WORKER:
+        return
+    if not m.from_user:
+        return
+    arg = (m.text or "").partition(" ")[2].strip().lstrip("@")
+    if not arg:
+        return await m.answer("Use: /deleteclone BOT_USERNAME ya BOT_ID")
+    query = {"owner_id": m.from_user.id}
+    if arg.isdigit():
+        query["_id"] = int(arg)
+    else:
+        query["username"] = arg
+    row = await clones.find_one(query)
+    if not row:
+        return await m.answer("Tumhara ye clone nahi mila.")
+    proc = clone_processes.pop(int(row["_id"]), None)
+    if proc and proc.returncode is None:
+        proc.terminate()
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=5)
+        except asyncio.TimeoutError:
+            proc.kill()
+    await clones.delete_one({"_id": row["_id"], "owner_id": m.from_user.id})
+    await m.answer(f"✅ Clone @{html.escape(row.get('username') or str(row['_id']))} delete kar diya.")
+
+@dp.message(F.text)
+async def receive_clone_token(m: Message):
+    if IS_CLONE_WORKER or not m.from_user or m.chat.type != ChatType.PRIVATE:
+        return
+    expires = clone_waiting.get(m.from_user.id)
+    if not expires:
+        return
+    if time.time() > expires:
+        clone_waiting.pop(m.from_user.id, None)
+        return await m.answer("Setup expire ho gaya. Dobara /clone bhejo.")
+    token = (m.text or "").strip()
+    if not re.fullmatch(r"[0-9]{5,15}:[A-Za-z0-9_-]{20,}", token):
+        return await m.answer("Token format sahi nahi lag raha. BotFather se poora token bhejo, ya /cancelclone.")
+    try:
+        await m.delete()
+    except Exception:
+        pass
+    test_bot = None
+    try:
+        test_bot = Bot(token)
+        info = await test_bot.get_me()
+        if info.id == (await bot.get_me()).id:
+            clone_waiting.pop(m.from_user.id, None)
+            return await m.answer("Ye main SMART BOY bot ka token hai. Apne alag bot ka token bhejo.")
+        owner_existing = await clones.find_one({"_id": info.id})
+        if owner_existing:
+            clone_waiting.pop(m.from_user.id, None)
+            return await m.answer("Ye bot pehle se clone system mein registered hai.")
+        encrypted = encrypt_clone_token(token)
+        doc = {
+            "_id": info.id, "owner_id": m.from_user.id,
+            "username": info.username or "", "first_name": info.first_name,
+            "token_enc": encrypted, "created_at": datetime.now(timezone.utc).isoformat()
+        }
+        await clones.insert_one(doc)
+        await start_clone_process(doc)
+        clone_waiting.pop(m.from_user.id, None)
+        await m.answer(
+            f"🎉 <b>BOT CLONE READY!</b>\n\n"
+            f"🤖 @{html.escape(info.username or info.first_name)}\n"
+            f"🔗 https://t.me/{info.username}\n\n"
+            "Ab tumhara clone alag bot ki tarah AI chat, games, welcome aur auto-reply chalayega.\n"
+            "Manage: /myclone | Delete: /deleteclone",
+            parse_mode="HTML"
+        )
+    except Exception as exc:
+        log.warning("Clone token verification failed: %s", type(exc).__name__)
+        await m.answer("❌ Token verify nahi hua. BotFather se naya token check karke /clone dobara try karo.")
+    finally:
+        if test_bot:
+            await test_bot.session.close()
 
 @dp.message(CommandStart())
 async def start(m: Message):
@@ -279,6 +438,8 @@ async def main():
       __import__("aiogram").types.BotCommand(command="slots",description="Play slots")
     ])
     log.info("SMART BOY fun bot starting")
+    if not IS_CLONE_WORKER:
+        await restore_clones()
     await dp.start_polling(bot)
 
 if __name__=="__main__":
