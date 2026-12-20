@@ -5,7 +5,8 @@ from contextlib import suppress
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, BotCommand
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, BotCommand, WebAppInfo
+from aiohttp import web
 from cryptography.fernet import Fernet, InvalidToken
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
@@ -25,6 +26,8 @@ settings_col = db["bot_settings"]
 tasks: dict[str, asyncio.Task] = {}
 running_bots: dict[str, Bot] = {}
 GENERATOR_URL = "https://telegram.tools/session-string-generator"
+PUBLIC_DOMAIN = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+MINI_APP_URL = os.getenv("MINI_APP_URL", "").strip() or (f"https://{PUBLIC_DOMAIN}/app" if PUBLIC_DOMAIN else "")
 
 def encrypt(value: str) -> str:
     return fernet.encrypt(value.encode()).decode()
@@ -33,18 +36,23 @@ def decrypt(value: str) -> str:
     return fernet.decrypt(value.encode()).decode()
 
 def main_menu_keyboard():
-    # Telegram controls the actual button background; colored symbols provide a
-    # consistent premium green, blue, gold and purple visual theme.
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🟢  CONNECT NEW BOT", callback_data="menu_add")],
-        [InlineKeyboardButton(text="🔵  MY BOTS", callback_data="menu_bots"),
-         InlineKeyboardButton(text="🟡  DASHBOARD", callback_data="menu_dashboard")],
-        [InlineKeyboardButton(text="🟣  STATISTICS", callback_data="menu_stats"),
-         InlineKeyboardButton(text="⚙️  SETTINGS", callback_data="menu_settings")],
-        [InlineKeyboardButton(text="✨  COMMAND GUIDE", callback_data="menu_help")],
-        [InlineKeyboardButton(text="🟡  STRING SESSION GENERATOR", url=GENERATOR_URL)],
-        [InlineKeyboardButton(text="🟢  OFFICIAL SUPPORT", url="https://t.me/SMART_MUSIC_SUPPORT")]
+    rows = []
+    if MINI_APP_URL:
+        rows.append([InlineKeyboardButton(
+            text="🎨 OPEN COLOURED DASHBOARD",
+            web_app=WebAppInfo(url=MINI_APP_URL)
+        )])
+    rows.extend([
+        [InlineKeyboardButton(text="✦ CONNECT NEW BOT", callback_data="menu_add")],
+        [InlineKeyboardButton(text="🤖 MY BOTS", callback_data="menu_bots"),
+         InlineKeyboardButton(text="▣ DASHBOARD", callback_data="menu_dashboard")],
+        [InlineKeyboardButton(text="◈ STATISTICS", callback_data="menu_stats"),
+         InlineKeyboardButton(text="⚙ SETTINGS", callback_data="menu_settings")],
+        [InlineKeyboardButton(text="⌘ COMMAND GUIDE", callback_data="menu_help")],
+        [InlineKeyboardButton(text="🔐 STRING SESSION GENERATOR", url=GENERATOR_URL)],
+        [InlineKeyboardButton(text="✉ OFFICIAL SUPPORT", url="https://t.me/SMART_MUSIC_SUPPORT")]
     ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 def generator_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[[
@@ -329,6 +337,31 @@ async def menu_callbacks(callback: CallbackQuery):
             "❔ COMMANDS\n/start • /addbot • /mybots • /dashboard • /stats • /settings • /removebot • /help"
         )
 
+@main_dp.message(F.web_app_data)
+async def miniapp_action(message: Message):
+    if not message.from_user or not message.web_app_data:
+        return
+    action = message.web_app_data.data
+    if action == "add":
+        await message.answer("➕ Send your BotFather bot token here in this private chat. It will be encrypted before storage.")
+    elif action == "bots":
+        items = await bots_col.find(
+            {"owner_id": message.from_user.id, "active": True},
+            {"bot_id": 1, "username": 1}
+        ).to_list(length=50)
+        lines = [f"• @{x.get('username') or 'unknown'} (ID: {x['bot_id']})" for x in items]
+        await message.answer("🤖 YOUR BOTS\n\n" + ("\n".join(lines) if lines else "No bots connected yet."))
+    elif action == "dashboard":
+        count = await bots_col.count_documents({"owner_id": message.from_user.id, "active": True})
+        await message.answer(f"✦ SMART BOY DASHBOARD ✦\n\nConnected bots: {count}\nManager: Online")
+    elif action == "stats":
+        count = await bots_col.count_documents({"owner_id": message.from_user.id, "active": True})
+        await message.answer(f"📈 Active connected bots: {count}")
+    elif action == "settings":
+        await message.answer("⚙️ Tokens are encrypted before storage. Use /removebot BOT_ID to disconnect a bot.")
+    elif action == "help":
+        await message.answer("/start • /addbot • /mybots • /dashboard • /stats • /settings • /removebot • /help")
+
 @main_dp.message(Command("removebot"))
 async def remove_bot(message: Message):
     if not message.from_user:
@@ -391,8 +424,47 @@ async def receive_token(message: Message):
     tasks[key] = asyncio.create_task(run_clone(candidate, me.id))
     await message.answer(f"✅ @{me.username} connected and running! Send /help in your connected bot.")
 
+MINI_APP_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090d18"><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>SMART BOY Dashboard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px 18px 34px;background:radial-gradient(circle at 10% 0%,#20345a 0,#0b1222 42%,#070a12 100%);color:#f5f7ff;font-family:Arial,sans-serif}
+.wrap{max-width:520px;margin:auto}.top{padding:22px 20px;border:1px solid #34415c;border-radius:24px;background:linear-gradient(135deg,#192943,#111827);box-shadow:0 16px 40px #0006}
+small{letter-spacing:3px;color:#a9bad5}.brand{font-size:25px;font-weight:900;margin:10px 0 4px}.sub{color:#aab8cc;font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:18px}
+button{border:0;border-radius:18px;min-height:92px;padding:16px;color:white;text-align:left;font-size:15px;font-weight:800;box-shadow:0 9px 22px #0005;cursor:pointer}
+button span{display:block;font-size:12px;font-weight:500;opacity:.88;margin-top:8px}
+.green{background:linear-gradient(135deg,#16a765,#087447)}.blue{background:linear-gradient(135deg,#3989f5,#2450bd)}.gold{background:linear-gradient(135deg,#e8b642,#a86b12)}.purple{background:linear-gradient(135deg,#9b68f0,#5b36b4)}.slate{background:linear-gradient(135deg,#53647c,#29374d)}
+.footer{text-align:center;color:#8190a8;font-size:11px;letter-spacing:2px;margin:24px 0 0}
+</style></head><body><div class="wrap"><div class="top"><small>PREMIUM CONTROL PANEL</small><div class="brand">✦ SMART BOY ✦</div><div class="sub">Manage your Telegram bots from one place.</div></div>
+<div class="grid">
+<button class="green" onclick="act('add')">＋ CONNECT NEW BOT<span>Add your BotFather bot</span></button>
+<button class="blue" onclick="act('bots')">🤖 MY BOTS<span>View connected bots</span></button>
+<button class="gold" onclick="act('dashboard')">▣ DASHBOARD<span>Control center</span></button>
+<button class="purple" onclick="act('stats')">◈ STATISTICS<span>Your bot activity</span></button>
+<button class="slate" onclick="act('settings')">⚙ SETTINGS<span>Security and options</span></button>
+<button class="blue" onclick="act('help')">⌘ COMMAND GUIDE<span>All bot commands</span></button>
+</div><div class="footer">POWERED BY @SMART_OPll</div></div>
+<script>const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();function act(a){if(tg?.sendData)tg.sendData(a);else alert('Open this page from the SMART BOY Telegram bot.');}</script>
+</body></html>"""
+
+async def miniapp_page(request):
+    return web.Response(text=MINI_APP_HTML, content_type="text/html")
+
 async def main():
     main_bot = Bot(token=BOT_TOKEN)
+    web_runner = None
+    if MINI_APP_URL:
+        app = web.Application()
+        app.router.add_get("/app", miniapp_page)
+        web_runner = web.AppRunner(app)
+        await web_runner.setup()
+        site = web.TCPSite(web_runner, "0.0.0.0", int(os.getenv("PORT", "8080")))
+        await site.start()
+        log.info("Mini App web server started")
+    else:
+        log.warning("Mini App URL unavailable; set RAILWAY_PUBLIC_DOMAIN or MINI_APP_URL to enable coloured dashboard.")
     await main_bot.set_my_commands([
         BotCommand(command="start", description="Open the main menu"),
         BotCommand(command="addbot", description="Connect a Telegram bot"),
@@ -411,6 +483,8 @@ async def main():
             task.cancel()
         await asyncio.gather(*tasks.values(), return_exceptions=True)
         await main_bot.session.close()
+        if web_runner:
+            await web_runner.cleanup()
         mongo.close()
 
 if __name__ == "__main__":
