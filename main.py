@@ -5,7 +5,7 @@ from contextlib import suppress
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, BotCommand
 from cryptography.fernet import Fernet, InvalidToken
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
@@ -391,6 +391,16 @@ async def receive_token(message: Message):
 
 async def main():
     main_bot = Bot(token=BOT_TOKEN)
+    await main_bot.set_my_commands([
+        BotCommand(command="start", description="Open the main menu"),
+        BotCommand(command="addbot", description="Connect a Telegram bot"),
+        BotCommand(command="mybots", description="View your connected bots"),
+        BotCommand(command="dashboard", description="Open your dashboard"),
+        BotCommand(command="stats", description="View your statistics"),
+        BotCommand(command="settings", description="Manager settings"),
+        BotCommand(command="removebot", description="Disconnect a connected bot"),
+        BotCommand(command="help", description="Show available commands"),
+    ])
     await start_saved_clones()
     try:
         await main_dp.start_polling(main_bot, handle_signals=False)
