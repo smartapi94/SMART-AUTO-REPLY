@@ -161,37 +161,15 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
 
     @dp.message(CommandStart())
     async def start_handler(message: Message):
-        cfg = await owner_settings(bot_id)
         if not message.from_user:
             return
-        user = message.from_user
-        stats = await progress_col.find_one({"bot_id": bot_id, "user_id": user.id}) or {}
-        xp = int(stats.get("xp", 0))
-        level, needed = level_for_xp(xp)
-        first_seen = not bool(stats.get("started"))
         await progress_col.update_one(
-            {"bot_id": bot_id, "user_id": user.id},
-            {"$set": {"started": True, "display_name": user.full_name}},
+            {"bot_id": bot_id, "user_id": message.from_user.id},
+            {"$set": {"started": True, "display_name": message.from_user.full_name}},
             upsert=True
         )
-        greeting = "Welcome" if first_seen else "Welcome back"
-        bot_label = bot_name or ("@" + bot_username if bot_username else "this bot")
-        welcome = cfg.get("welcome")
-        if welcome:
-            welcome = welcome.replace("{name}", user.full_name)
-            welcome = welcome.replace("{username}", f"@{user.username}" if user.username else user.full_name)
-        else:
-            welcome = (
-                f"💞 **{greeting}, {user.full_name}!**\n\n"
-                f"I am {bot_label}, your friendly chat companion. Tell me about your day, "
-                "or bring your friends for a round of UNO. We can pick up our chat here whenever you like.\n\n"
-                "I sometimes share group invites here. /promo manages your DM preferences.\n\n"
-                f"⭐️ Level {level} · {needed} XP to level {level + 1}\n"
-                "🎁 /daily · Claim $50 + 10–30 XP\n"
-                "🃏 /uno · Start an UNO game in a group\n"
-                "💬 Just send me a message to chat!"
-            )
-        await message.answer(welcome, parse_mode="Markdown")
+        # Keep /start quiet; users can open Telegram's command menu or use /help.
+        return
 
     @dp.message(Command("daily"))
     async def daily_reward(message: Message):
