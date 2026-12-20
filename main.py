@@ -1,4 +1,4 @@
-import asyncio, logging, os, random, html
+import asyncio, logging, os, random, html, re
 from datetime import datetime, timezone
 import aiohttp
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -18,6 +18,7 @@ client = AsyncIOMotorClient(MONGO_URI)
 db = client["smart_boy_fun"]
 memory, settings, players = db.memory, db.settings, db.players
 keywords, stickers = db.keywords, db.stickers
+profiles = db.profiles
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 
@@ -42,10 +43,25 @@ async def ai_reply(message: Message):
         return "AI service abhi configured nahi hai. Owner Railway mein SMART_CHAT_API_KEY check kare."
     uid = message.from_user.id
     chat_id = message.chat.id
+    sender = message.from_user
+    display_name = sender.full_name or sender.first_name or "friend"
+    profile = await profiles.find_one({"user_id": uid}) or {}
+    saved_name = profile.get("preferred_name") or display_name
     record = await memory.find_one({"chat_id": chat_id, "user_id": uid}) or {"history": []}
-    history = record.get("history", [])[-16:]
+    history = record.get("history", [])[-24:]
     bot_name = (await bot.get_me()).first_name or "Telegram bot"
-    msgs = [{"role":"system","content":f"You are {bot_name}, this Telegram bot. Introduce yourself only using this exact bot name when asked who you are. a friendly, playful Telegram chat companion. Reply naturally in the user's language (Hindi/Hinglish/English). Keep replies concise, warm and fun. You can play along with harmless jokes and games. Never claim to be human. Avoid unsolicited promotions."}]
+    system_prompt = (
+        f"You are {bot_name}, the Telegram bot. Your exact bot name is {bot_name}. "
+        f"You are chatting with {saved_name}; their Telegram display name is {display_name}. "
+        "Remember and use the user's name naturally, but do not repeat it in every message. "
+        "If the user tells you a preferred name, use it. Never confuse the user's name with your bot name. "
+        "Be a lively, warm, playful conversation partner. Continue the topic using earlier chat context. "
+        "Avoid robotic one-line replies: usually write 2-5 natural sentences (around 35-80 words), "
+        "react to what they said, add a relevant thought and ask one natural follow-up when appropriate. "
+        "Do not force a question into every reply. Match Hindi, Hinglish or English used by the user. "
+        "Never claim to be human; you are an AI Telegram bot. Avoid unsolicited promotions."
+    )
+    msgs = [{"role":"system","content":system_prompt}]
     for item in history:
         msgs.append({"role": item["role"], "content": item["text"]})
     msgs.append({"role":"user","content":message.text or ""})
@@ -225,6 +241,23 @@ async def text_handler(m: Message):
     replied=bool(m.reply_to_message and m.reply_to_message.from_user and m.reply_to_message.from_user.id==me.id)
     should_chat=(m.chat.type==ChatType.PRIVATE or mentioned or replied or random.random()<0.025)
     if should_chat:
+        # Save the Telegram profile name, and replace it when the user shares a preferred name.
+        match = re.search(r"(?i)(?:my name is|mera naam|मेरा नाम|i am|i'm|call me)\\s+([A-Za-z][A-Za-z0-9_ -]{0,30})", text)
+        if match:
+            preferred = match.group(1).strip(" .,!?:;")
+            if preferred:
+                await profiles.update_one(
+                    {"user_id": m.from_user.id},
+                    {"$set": {"preferred_name": preferred, "telegram_name": m.from_user.full_name}},
+                    upsert=True
+                )
+        else:
+            await profiles.update_one(
+                {"user_id": m.from_user.id},
+                {"$setOnInsert": {"preferred_name": m.from_user.first_name or m.from_user.full_name,
+                                  "telegram_name": m.from_user.full_name}},
+                upsert=True
+            )
         await bot.send_chat_action(m.chat.id, "typing")
         answer=await ai_reply(m)
         await m.reply(answer)
