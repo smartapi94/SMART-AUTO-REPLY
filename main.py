@@ -5,7 +5,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from aiogram import Bot, Dispatcher, F
 from cryptography.fernet import Fernet, InvalidToken
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message, ChatMemberUpdated
+from aiogram.types import Message, ChatMemberUpdated, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.enums import ChatType
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -27,6 +27,13 @@ IS_CLONE_WORKER = os.getenv("IS_CLONE_WORKER", "0") == "1"
 CLONE_ENCRYPTION_KEY = os.getenv("CLONE_ENCRYPTION_KEY", "")
 clone_waiting = {}
 clone_processes = {}
+
+def clone_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Create Clone", callback_data="clone:start", style="success")],
+        [InlineKeyboardButton(text="My Clones", callback_data="clone:list", style="primary")],
+        [InlineKeyboardButton(text="Cancel Setup", callback_data="clone:cancel", style="danger")]
+    ])
 
 def encrypt_clone_token(token: str) -> str:
     if not CLONE_ENCRYPTION_KEY:
@@ -150,14 +157,14 @@ async def clone_cmd(m: Message):
         "BotFather se apne bot ka API token copy karke yahan bhejo.\n"
         "Token sirf verification ke liye use hoga; message delete kar diya jayega.\n\n"
         "⏳ Setup 10 minutes tak active rahega. /cancelclone se cancel karo.",
-        parse_mode="HTML"
+        parse_mode="HTML", reply_markup=clone_keyboard()
     )
 
 @dp.message(Command("cancelclone"))
 async def cancel_clone(m: Message):
     if m.from_user:
         clone_waiting.pop(m.from_user.id, None)
-    await m.answer("Clone setup cancelled.")
+    await m.answer("Clone setup cancelled.", reply_markup=clone_keyboard())
 
 @dp.message(Command("myclone"))
 async def my_clones(m: Message):
@@ -253,12 +260,49 @@ async def receive_clone_token(m: Message):
         if test_bot:
             await test_bot.session.close()
 
+@dp.callback_query(F.data.startswith("clone:"))
+async def clone_menu_callback(q: CallbackQuery):
+    if not q.from_user:
+        return await q.answer()
+    action = q.data.split(":", 1)[1]
+    if action == "start":
+        if IS_CLONE_WORKER:
+            return await q.answer("Clone management main bot mein available hai.", show_alert=True)
+        if q.message.chat.type != ChatType.PRIVATE:
+            return await q.answer("Clone setup private chat mein karo.", show_alert=True)
+        if not CLONE_ENCRYPTION_KEY:
+            return await q.answer("Clone system setup pending hai.", show_alert=True)
+        clone_waiting[q.from_user.id] = time.time() + 600
+        await q.message.answer(
+            "🤖 <b>SMART BOY • BOT CLONE</b>\\n\\n"
+            "BotFather se apne bot ka API token copy karke yahan bhejo.\\n"
+            "Token verification ke baad message delete kar diya jayega.\\n\\n"
+            "⏳ Setup 10 minutes tak active rahega.",
+            parse_mode="HTML", reply_markup=clone_keyboard()
+        )
+        await q.answer("Clone setup started")
+    elif action == "list":
+        rows = await clones.find({"owner_id": q.from_user.id}).to_list(length=50)
+        if not rows:
+            await q.answer("Abhi koi clone nahi hai.", show_alert=True)
+        else:
+            lines = ["🤖 <b>TUMHARE CLONE BOTS</b>"]
+            for row in rows:
+                uname = ("@" + row["username"]) if row.get("username") else str(row["_id"])
+                lines.append(f"• {html.escape(uname)} — ID: <code>{row['_id']}</code>")
+            await q.message.answer("\\n".join(lines), parse_mode="HTML", reply_markup=clone_keyboard())
+            await q.answer()
+    elif action == "cancel":
+        clone_waiting.pop(q.from_user.id, None)
+        await q.answer("Clone setup cancelled")
+        await q.message.answer("Clone setup cancelled.", reply_markup=clone_keyboard())
+
 @dp.message(CommandStart())
 async def start(m: Message):
     await m.answer("🌸 <b>Hey! SMART BOY FUN BOT is ready.</b>\n\nMujhse chat karo, games khelo aur group mein masti karo!\n\n"+menu(), parse_mode="HTML")
 
 @dp.message(Command("help"))
-async def help_cmd(m: Message): await m.answer(menu(), parse_mode="HTML")
+async def help_cmd(m: Message): await m.answer(menu(), parse_mode="HTML", reply_markup=clone_keyboard())
 
 @dp.message(Command("chatbot"))
 async def chatbot(m: Message):
