@@ -321,7 +321,10 @@ def make_clone_dispatcher(bot: Bot, bot_id: int, bot_name: str, bot_username: st
         cfg = await owner_settings(bot_id)
         if not cfg.get("chatbot_enabled", True):
             return
-        stickers = await saved_stickers_col.find({"bot_id": bot_id}, {"file_id": 1}).to_list(length=100)
+        stickers = await saved_stickers_col.find(
+            {"bot_id": bot_id, "file_id": {"$ne": file_id}}, {"file_id": 1}
+        ).to_list(length=100)
+        # Reply with a different saved sticker, never echo the incoming one.
         if stickers:
             await message.answer_sticker(random.choice(stickers)["file_id"])
 
