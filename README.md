@@ -15,7 +15,7 @@ Public multi-bot Telegram auto-reply manager. One Railway service runs the main 
 1. Create a MongoDB database and get its connection URI.
 2. Generate an encryption key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
 3. Set `BOT_TOKEN`, `OWNER_ID`, `MONGO_URI`, and `ENCRYPTION_KEY` in Railway Variables.
-4. Add `GEMINI_API_KEY` in Railway Variables (get a key from Google AI Studio). Optionally set `GEMINI_MODEL` (default: `gemini-2.5-flash`).
+4. Set `SMART_CHAT_API_URL` to your SMART-CHAT-API deployment and `SMART_CHAT_API_KEY` to a valid API key created by that API.
 5. Deploy this repository using the Dockerfile.
 6. Open the manager bot and send `/start`.
 
