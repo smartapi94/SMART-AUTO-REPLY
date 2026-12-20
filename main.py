@@ -25,8 +25,8 @@ db = mongo["smart_auto_reply"]
 bots_col = db["connected_bots"]
 settings_col = db["bot_settings"]
 chat_memory_col = db["chat_memory"]
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+SMART_CHAT_API_URL = os.getenv("SMART_CHAT_API_URL", "https://smart-chat-api-production.up.railway.app").strip().rstrip("/")
+SMART_CHAT_API_KEY = os.getenv("SMART_CHAT_API_KEY", "").strip()
 tasks: dict[str, asyncio.Task] = {}
 running_bots: dict[str, Bot] = {}
 GENERATOR_URL = "https://telegram.tools/session-string-generator"
@@ -68,8 +68,8 @@ async def owner_settings(bot_id: int) -> dict:
     return data
 
 async def generate_ai_reply(bot_id: int, message: Message) -> str:
-    if not GEMINI_API_KEY:
-        return "AI chat abhi configure nahi hua hai. Bot owner se GEMINI_API_KEY set karne ko kahiye."
+    if not SMART_CHAT_API_KEY:
+        return "SMART AI API abhi configure nahi hua hai. Railway mein SMART_CHAT_API_KEY set karein."
     if not message.from_user:
         return "Sorry, main abhi iska jawab nahi de pa raha hoon."
     user_id = message.from_user.id
@@ -82,33 +82,33 @@ async def generate_ai_reply(bot_id: int, message: Message) -> str:
             contents.append({"role": item["role"], "parts": [{"text": item["text"]}]})
     contents.append({"role": "user", "parts": [{"text": message.text or ""}]})
     system_prompt = (
-        "You are a friendly, natural Telegram chat companion. Reply like a real helpful "
-        "person, not like a formal assistant. Understand Hindi, Hinglish and English and "
-        "reply in the language the user uses. Keep replies concise and warm. "
-        "Use the user's name naturally when appropriate, but do not repeat it in every reply. "
-        "Remember relevant details from the conversation history. Never claim to be a human. "
-        "Do not invent personal facts, and do not send promotional messages unless the user asks. "
-        f"The Telegram user's display name is {user_name!r}."
+        "You are a friendly, natural Telegram chat companion. Reply in the language the user uses "
+        "(Hindi, Hinglish or English). Keep replies concise and warm. Use the user display name "
+        "naturally when appropriate. Remember relevant details from conversation history. "
+        "Never claim to be human or invent personal facts. Do not send unsolicited promotions. "
+        + "Telegram user display name: " + user_name
     )
-    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-           + GEMINI_MODEL + ":generateContent?key=" + GEMINI_API_KEY)
-    payload = {
-        "system_instruction": {"parts": [{"text": system_prompt}]},
-        "contents": contents,
-        "generationConfig": {"temperature": 0.8, "maxOutputTokens": 350}
-    }
-    timeout = aiohttp.ClientTimeout(total=25)
+    api_messages = [{"role": "system", "content": system_prompt}]
+    for item in history:
+        if item.get("role") == "user":
+            api_messages.append({"role": "user", "content": item.get("text", "")})
+        elif item.get("role") == "model":
+            api_messages.append({"role": "assistant", "content": item.get("text", "")})
+    api_messages.append({"role": "user", "content": message.text or ""})
+    payload = {"messages": api_messages, "model": "smart", "temperature": 0.8, "max_tokens": 350}
+    headers = {"Authorization": "Bearer " + SMART_CHAT_API_KEY, "Content-Type": "application/json"}
+    timeout = aiohttp.ClientTimeout(total=35)
     async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.post(url, json=payload) as response:
+        async with session.post(SMART_CHAT_API_URL + "/chat", json=payload, headers=headers) as response:
             data = await response.json(content_type=None)
             if response.status != 200:
-                log.warning("Gemini request failed: status=%s", response.status)
-                raise RuntimeError("AI provider request failed")
-    candidates = data.get("candidates") or []
-    parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-    answer = " ".join(p.get("text", "") for p in parts if p.get("text")).strip()
+                log.warning("SMART chat API request failed: status=%s", response.status)
+                raise RuntimeError("SMART chat API request failed")
+    choices = data.get("choices") or []
+    answer = (((choices[0].get("message") or {}).get("content")) if choices else "") or ""
+    answer = answer.strip()
     if not answer:
-        raise RuntimeError("AI provider returned an empty response")
+        raise RuntimeError("SMART chat API returned an empty response")
     new_history = history + [
         {"role": "user", "text": message.text or ""},
         {"role": "model", "text": answer}
