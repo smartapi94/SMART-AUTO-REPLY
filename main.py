@@ -243,6 +243,30 @@ def make_clone_dispatcher(bot: Bot, bot_id: int) -> Dispatcher:
         enabled = choice == "on"
         await progress_col.update_one({"bot_id": bot_id, "user_id": message.from_user.id}, {"$set": {"dm_invites": enabled}}, upsert=True)
         await message.answer("✅ Occasional group invites enabled." if enabled else "✅ Group invite messages turned off.")
+    @dp.message(Command("uno"))
+    async def uno_invite(message: Message):
+        if message.chat.type == "private":
+            await message.reply("🃏 Add me to a group and use /uno there to invite your friends.")
+            return
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🃏 JOIN UNO", callback_data="uno_join")
+        ]])
+        await message.answer(
+            "🃏 UNO invitation!\\n\\n"
+            + (message.from_user.full_name if message.from_user else "A player")
+            + " invited everyone to join the UNO table. Tap JOIN UNO to join!",
+            reply_markup=keyboard
+        )
+
+    @dp.callback_query(F.data == "uno_join")
+    async def uno_join(callback: CallbackQuery):
+        if callback.message:
+            await callback.answer("You joined the UNO invitation!")
+            await callback.message.answer(
+                "🃏 Welcome to the UNO table! This is the invite lobby; full card gameplay is not enabled yet."
+            )
+        else:
+            await callback.answer()
     @dp.message(Command("setwelcome"))
     async def set_welcome(message: Message):
         if not await require_bot_owner(message, bot_id):
